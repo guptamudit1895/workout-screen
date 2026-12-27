@@ -107,6 +107,19 @@ export function past([day, f, kg, vals], k) {
   return { date: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), text, feel: FEEL[f] ?? '' }
 }
 
+/** Where to scroll a row of buttons after a tap at x (from the row's left):
+ *  the next one comes under the finger, or the one before if the tap was on
+ *  the left. `chips`: [left, width] of each, in the row's own length. */
+export function follow(chips, i, x, view, now) {
+  const end = Math.max(0, chips.at(-1)[0] + chips.at(-1)[1] + 8 - view)
+  const next = chips[x > view / 2 ? i + 1 : i - 1] ?? chips[i]
+  const [left, width] = next
+  let to = next === chips[i] ? now : left + width / 2 - x
+  to = Math.max(to, left + width + 8 - view)      // all of it on the screen
+  to = Math.min(to, left - 8)
+  return Math.round(Math.max(0, Math.min(end, to)))
+}
+
 export function result(plan, st, now) {
   const sec = (ms) => Math.round(ms / 1000)
   const out = { v: 1, i: plan.i, b: sec(st.start || now), f: sec(now), x: [] }

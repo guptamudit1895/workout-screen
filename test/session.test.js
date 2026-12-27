@@ -103,3 +103,13 @@ test('past sessions in words', () => {
   assert.equal(S.past([20815, '', 0, [6, 6]], 'r').text, '6, 6 reps')
   assert.equal(S.past([20815, 'r', 0, [8]], 'm').text, '8 min')
 })
+
+test('the row of forms: the next one comes under the finger', () => {
+  const chips = [[8, 110], [124, 170], [300, 150], [456, 120], [582, 140]]
+  const under = (i, x, now = 0) => { const to = S.follow(chips, i, x, 374, now); return chips.findIndex(([l, w]) => x + to >= l && x + to <= l + w) }
+  assert.equal(under(2, 340), 3)
+  assert.equal(under(3, 340), 4)
+  assert.equal(S.follow(chips, 4, 340, 374, 356), 356)
+  assert.equal(under(2, 60, 280), 1)
+  assert.equal(S.follow(chips, 0, 60, 374, 0), 0)
+})

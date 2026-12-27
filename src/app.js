@@ -86,8 +86,7 @@ const bar = () => `<div class="bar"><button data-a="list">List</button><div clas
 
 function exercise() {
   const x = X(), o = O(), opts = S.options(plan.e[st.cur]), marks = catalog[o.c]?.x ?? []
-  app.innerHTML = `${bar()}
-  <div class="stage"><div class="none">${o.c ? 'Loading…' : esc(o.q || 'No animation for this one')}</div>
+  app.innerHTML = `<div class="stage">${bar()}<div class="none">${o.c ? 'Loading…' : esc(o.q || 'No animation for this one')}</div>
     ${o.c ? `<button class="slow" data-a="slow" aria-label="Speed">${slow ? '½×' : '1×'}</button><div class="forms"><button class="on" data-form="">Correct form</button>${marks.map(([id, , label]) => `<button data-form="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : ''}</div>
   <div class="head">${x.opt ? `<div class="swap">Instead of ${esc(opts[0].n)} · <button data-a="original">Go back</button></div>` : ''}
     <h1>${esc(o.n)}</h1>
@@ -255,6 +254,9 @@ document.addEventListener('click', (e) => {
     for (const f of app.querySelectorAll('.forms button')) f.className = f === b ? (form ? 'on x' : 'on') : ''
     const m = (catalog[wants]?.x ?? []).find(([id]) => id === form)
     player?.compare(m ? { id: m[0], region: m[1] } : null)
+    const row = b.parentElement, all = [...row.children], edge = row.getBoundingClientRect().left
+    const x = (e.clientX || b.getBoundingClientRect().left + b.offsetWidth / 2) - edge
+    row.scrollTo({ left: S.follow(all.map((f) => [f.offsetLeft, f.offsetWidth]), all.indexOf(b), x, row.clientWidth, row.scrollLeft), behavior: 'smooth' })
   }
 })
 document.addEventListener('input', (e) => {

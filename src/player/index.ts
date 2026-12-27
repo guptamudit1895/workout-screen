@@ -32,6 +32,8 @@ const GOOD = 0x03d173
 const BAD = 0xff2417
 const STEEL = [0xd4dcde, 0xbac1c2]
 const ease = (t: number) => t * t * (3 - 2 * t)
+/** Changed for this page: after a drag or a zoom it turns again by itself. */
+const REST = 2
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 interface View {
@@ -77,6 +79,8 @@ export class ExercisePlayer {
   private move: { from: View; to: View; time: number } | null = null
   private home: View | null = null
   private opacity: number[] = []
+  private held = false
+  private idle = 0
   private muscle = 0
   private mistake: Mistake | null = null
   private wrong = false
@@ -101,7 +105,13 @@ export class ExercisePlayer {
     this.controls.autoRotateSpeed = 1
     this.controls.addEventListener('start', () => {
       this.move = null
+      this.held = true
       this.controls.autoRotate = false
+    })
+    this.controls.addEventListener('end', () => {
+      this.held = false
+      this.idle = 0
+      this.wake()
     })
     this.controls.addEventListener('change', () => this.wake())
     this.size = new ResizeObserver(() => this.resize())
@@ -227,8 +237,8 @@ export class ExercisePlayer {
   /** Move to a mistake and mark its place. `wrong` picks the mistake or the good form. */
   compare(mistake: Mistake | null, wrong = true) {
     if (!this.loaded) return
-    const place = mistake?.id !== this.mistake?.id
     this.mistake = mistake
+    this.controls.autoRotate = !still()
     this.wrong = Boolean(mistake) && wrong
     const to = this.wrong ? mistake!.id : 'good'
     if (still()) {
@@ -240,11 +250,9 @@ export class ExercisePlayer {
     } else {
       this.change = null
     }
-    if (place) {
-      const guide = mistake && this.loaded.skin.clip.header.guides?.[mistake.id]
-      const view = guide ? this.view(guide) : this.home
-      if (view) this.go(view)
-    }
+    const guide = mistake && this.loaded.skin.clip.header.guides?.[mistake.id]
+    const view = guide ? this.view(guide) : this.home
+    if (view) this.go(view)
     this.repaint()
     this.wake()
   }
@@ -395,7 +403,7 @@ export class ExercisePlayer {
         const t = ease(Math.min(1, move.time / 0.44))
         this.look({
           target: move.from.target.clone().lerp(move.to.target, t),
-          from: move.from.from.clone().lerp(move.to.from, t).normalize(),
+          from: around(move.from.from, move.to.from, t),
           distance: move.from.distance + (move.to.distance - move.from.distance) * t,
         })
         if (t === 1) this.move = null
@@ -407,6 +415,10 @@ export class ExercisePlayer {
         stale ||= before !== this.frame
       }
       if (stale) this.draw()
+      if (!this.controls.autoRotate && !this.held && !still()) {
+        this.idle += dt
+        if (this.idle > REST) this.controls.autoRotate = true
+      }
       if (this.running && !this.mistake && !this.move) this.controls.update(dt)
     }
     this.renderer.render(this.scene, this.camera)
@@ -481,6 +493,14 @@ export class ExercisePlayer {
     })
     this.options.onMuscle(muscle)
   }
+}
+
+/** From one side of the body to another, the short way round. */
+function around(from: THREE.Vector3, to: THREE.Vector3, t: number) {
+  const a = new THREE.Spherical().setFromVector3(from)
+  const b = new THREE.Spherical().setFromVector3(to)
+  const turn = Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta))
+  return new THREE.Vector3().setFromSphericalCoords(1, a.phi + (b.phi - a.phi) * t, a.theta + turn * t)
 }
 
 function equipment(asset: Asset<Header>) {

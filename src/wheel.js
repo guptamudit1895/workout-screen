@@ -1,6 +1,6 @@
 // A number you turn with a finger, like the iPhone's own picker: a native
 // scroller that snaps to one row.
-const ROW = 44
+const ROW = 32
 
 export function wheel(el, { values, value, label, unit, onTick, onChange }) {
   el.className = 'wheel'
