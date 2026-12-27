@@ -91,13 +91,13 @@ async function again(now) {
   if (w) week = w
   if (view !== 'do') openDay(now ? day : today())
 }
-/** Earlier days with sets that were never copied: still on this phone only. */
-const left = () => Array.from({ length: 13 }, (_, i) => S.dayKey(new Date(Date.now() - (i + 1) * 864e5))).filter((d) => { const m = mine(d); return m && !m.s.sent })
+/** Earlier days done on this phone: not copied yet, or copied (ticked) but perhaps never pasted. */
+const left = () => Array.from({ length: 13 }, (_, i) => S.dayKey(new Date(Date.now() - (i + 1) * 864e5))).filter(mine)
 const named = (d, long) => S.dayDate(d).toLocaleDateString('en-GB', long ? { weekday: 'long', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric' })
 function days() {
   if (!week) return ''
   const now = S.dayKey(new Date()), all = [...new Set([...Object.keys(week.days).filter((d) => d >= now), ...left(), day, now])].sort()
-  return `<div class="days">${all.map((d) => `<button data-day="${d}" class="${d === day ? 'on' : ''}${week.days[d]?.p || d < now ? '' : ' off'}">${d === now ? 'Today' : named(d)}</button>`).join('')}</div>`
+  return `<div class="days">${all.map((d) => `<button data-day="${d}" class="${d === day ? 'on' : ''}${week.days[d]?.p || d < now ? '' : ' off'}">${d < now && mine(d)?.s.sent ? '✓ ' : ''}${d === now ? 'Today' : named(d)}</button>`).join('')}</div>`
 }
 function news() {
   if (!week) return ''
@@ -283,7 +283,7 @@ function overlay() {
 }
 
 function draw() {
-  if (view === 'do') exercise(); else { wants = ''; player?.pause(); if (view === 'end') end(); else if (view === 'rest') rest(); else list() }
+  if (view === 'do') exercise(); else { wants = ''; player?.pause(); if (view === 'end') end(); else if (view === 'rest') rest(); else list(); app.querySelector('.days .on')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }
   overlay()
 }
 const to = (v) => { view = v; sheet = ''; editing = -1; draw() }
