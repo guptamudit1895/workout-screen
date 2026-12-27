@@ -1,0 +1,288 @@
+import * as S from './session.js'
+import { wheel } from './wheel.js'
+import { DEMO } from './demo.js'
+
+const tg = window.Telegram?.WebApp
+const inside = Boolean(tg?.initData || (tg?.platform && tg.platform !== 'unknown'))
+const keeps = Boolean(inside && tg.DeviceStorage && tg.isVersionAtLeast?.('9.0'))
+const app = document.getElementById('app')
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+const buzz = { tick: () => tg?.HapticFeedback?.selectionChanged(), done: () => tg?.HapticFeedback?.notificationOccurred('success'), tap: () => tg?.HapticFeedback?.impactOccurred('light') }
+
+let plan, st, catalog = {}, player = null, making = null
+let view = 'list', editing = -1, now = {}, sheet = '', form = '', slow = false
+
+// ---- Telegram: size, colours, and no closing by a slip of the finger
+function dress() {
+  const dark = inside ? tg.colorScheme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  if (!inside) return
+  const bg = dark ? '#111417' : '#ffffff'
+  for (const f of ['setHeaderColor', 'setBackgroundColor', 'setBottomBarColor']) try { tg[f]?.(bg) } catch { /* older app */ }
+}
+function fit() {
+  const root = document.documentElement.style
+  if (tg?.viewportStableHeight && inside) root.setProperty('--vh', tg.viewportStableHeight + 'px')
+  const a = tg?.safeAreaInset, b = tg?.contentSafeAreaInset
+  if (inside && a) { root.setProperty('--top', (a.top || 0) + (b?.top || 0) + 'px'); root.setProperty('--bottom', (a.bottom || 0) + (b?.bottom || 0) + 'px') }
+}
+
+// ---- what's been done is saved at every tap, twice: here and in Telegram
+const key = () => 'w-' + plan.i.replace(/[^\w-]/g, '_')
+function save() {
+  st.at = Date.now()
+  const text = JSON.stringify(st)
+  try { localStorage.setItem(key(), text) } catch { /* private mode */ }
+  try { if (keeps) tg.DeviceStorage.setItem(key(), text) } catch { /* older app */ }
+}
+async function saved() {
+  const read = (t) => { try { const s = JSON.parse(t); return s?.v === 1 && s.ex?.length === plan.e.length ? s : null } catch { return null } }
+  let one = null
+  try { one = read(localStorage.getItem(key())) } catch { /* none */ }
+  const two = await new Promise((ok) => {
+    setTimeout(() => ok(null), 700)
+    try { if (keeps) tg.DeviceStorage.getItem(key(), (err, v) => ok(err ? null : read(v))); else ok(null) } catch { ok(null) }
+  })
+  return (two?.at ?? 0) > (one?.at ?? 0) ? two : one
+}
+
+// ---- the 3D figure: one canvas for the whole session, moved between screens
+const canvas = document.createElement('canvas')
+canvas.setAttribute('aria-label', 'The exercise in 3D. Drag to turn it.')
+async function getPlayer() {
+  making ??= import('./player/index.ts').then(({ ExercisePlayer }) => (player = new ExercisePlayer(canvas, { data: 'data' })))
+  return making
+}
+let wants = ''
+async function show(clip) {
+  wants = clip
+  const box = app.querySelector('.stage .none')
+  if (!clip) return
+  try {
+    const p = await getPlayer()
+    if (wants !== clip) return
+    p.speed = slow ? 0.5 : 1
+    await p.load(clip, 'male', (catalog[clip]?.m ?? []).map(([, share]) => share))
+    if (wants === clip) box?.remove()
+  } catch (e) {
+    if (e?.name === 'AbortError' || wants !== clip) return
+    if (box) box.textContent = 'The animation didn’t load. The numbers below work without it.'
+  }
+}
+async function warm() {
+  try {
+    const p = await getPlayer()
+    for (const e of plan.e) for (const o of S.options(e)) if (o.c) await p.library.warm(o.c, 'male').catch(() => {})
+  } catch { /* no 3D on this phone */ }
+}
+
+// ---- the parts of the screen
+const X = () => st.ex[st.cur]
+const O = (i = st.cur) => S.option(plan, st, i)
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const elapsed = () => (st.start ? clock(Math.min(5 * 3600, (Date.now() - st.start) / 1000)) : '0:00')
+
+const bar = () => `<div class="bar"><button data-a="list">List</button><div class="steps" aria-hidden="true">${st.ex.map((x, i) => `<i class="${x.skip ? 'skip' : x.over ? 'done' : i === st.cur ? 'now' : ''}"></i>`).join('')}</div><button data-a="list" id="time">${elapsed()}</button></div>`
+
+function exercise() {
+  const x = X(), o = O(), opts = S.options(plan.e[st.cur]), marks = catalog[o.c]?.x ?? []
+  app.innerHTML = `${bar()}
+  <div class="stage"><div class="none">${o.c ? 'Loading…' : esc(o.q || 'No animation for this one')}</div>
+    ${o.c ? `<button class="slow" data-a="slow" aria-label="Speed">${slow ? '½×' : '1×'}</button><div class="forms"><button class="on" data-form="">Correct form</button>${marks.map(([id, , label]) => `<button data-form="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : ''}</div>
+  <div class="head">${x.opt ? `<div class="swap">Instead of ${esc(opts[0].n)} · <button data-a="original">Go back</button></div>` : ''}
+    <h1>${esc(o.n)}</h1>
+    <p class="goal">${esc(S.target(x.opt ? { ...o, s: S.wanted(plan, st, st.cur) } : o))}${o.l ? ` <span class="last">· last time ${esc(o.l)}</span>` : ''}</p>
+    ${o.q && o.c ? `<p class="cue">${esc(o.q)}</p>` : ''}</div>
+  <div class="sets"></div><div class="wheels"></div>
+  <button class="main" data-a="set"><span></span></button>
+  <div class="row"><button class="wide" data-a="alt" ${opts.length > 1 ? '' : 'disabled'}>${x.opt && opts.length > 2 ? `Another (${x.opt}/${opts.length - 1})` : 'Alternative'}</button><button data-a="later" id="later">Later</button><button data-a="skip">Skip</button></div>`
+  form = ''
+  if (o.c) { app.querySelector('.stage').prepend(canvas); show(o.c) } else { wants = ''; player?.pause() }
+  if (o.c && player) player.play()
+  numbers()
+}
+
+/** The set chips and the wheels: redrawn alone, so the 3D plays on. */
+function numbers() {
+  const x = X(), o = O(), sets = S.doneSets(x), all = Math.max(S.wanted(plan, st, st.cur), sets.length + (sets.length < S.wanted(plan, st, st.cur) ? 1 : 0), x.more ? sets.length + 1 : 0)
+  if (editing >= sets.length) editing = -1
+  app.querySelector('.sets').innerHTML = Array.from({ length: all }, (_, i) => {
+    const s = sets[i], on = editing === i || (editing < 0 && i === sets.length)
+    return `<button data-set="${i}" class="${on ? 'now' : s ? 'did' : ''}" ${s ? '' : 'disabled'}>${s ? '✓ ' + esc(S.setText(s, o.k)) : 'Set ' + (i + 1)}</button>`
+  }).join('')
+  app.querySelector('.sets .now')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  const from = editing >= 0 ? sets[editing] : S.starting(o, sets)
+  now = { kg: from.kg, val: from.val }
+  const box = app.querySelector('.wheels')
+  box.innerHTML = `${o.w == null ? '' : '<div></div>'}<div></div>`
+  if (o.w != null) wheel(box.firstChild, { values: S.kgList(now.kg).map((v) => ({ value: v, text: S.num(v) })), value: now.kg ?? 0, label: 'Weight', unit: 'kg', onTick: buzz.tick, onChange: (v) => { now.kg = v } })
+  const unit = { r: 'reps', s: 'sec', m: 'min' }[o.k]
+  wheel(box.lastChild, { values: S.valList(o.k, now.val).map((v) => ({ value: v, text: S.num(v) })), value: now.val, label: unit, unit, onTick: buzz.tick, onChange: (v) => { now.val = v } })
+  press()
+}
+
+function press() {
+  const b = app.querySelector('.main[data-a=set]')
+  if (!b) return
+  const x = X(), sets = S.doneSets(x), left = (st.rest - Date.now()) / 1000
+  const n = sets.length + 1, all = S.wanted(plan, st, st.cur)
+  const resting = left > 0 && editing < 0
+  b.classList.toggle('resting', resting)
+  if (resting) b.style.setProperty('--left', Math.min(1, left / (st.restFor || 75)))
+  b.firstChild.textContent = editing >= 0 ? `Save set ${editing + 1}` : resting ? `Rest ${clock(Math.ceil(left))} · tap when ready`
+    : O().k === 'm' && all === 1 ? 'Done' : `Set ${n} done`
+  // With a set in, the exercise can be ended here, short of the plan or past it.
+  const l = document.getElementById('later')
+  l.textContent = sets.length ? 'Finish it' : 'Later'
+  l.dataset.a = sets.length ? 'enough' : 'later'
+}
+
+const state = (x, i) => {
+  const o = O(i), sets = S.doneSets(x)
+  if (x.skip) return ['–', '', `Skipped: ${x.skip}`]
+  if (x.over) {
+    const before = Object.entries(x.done).filter(([k, s]) => +k !== x.opt && s.length).map(([k, s]) => `${S.options(plan.e[i])[k].n}: ${s.map((y) => S.setText(y, plan.e[i].k)).join(', ')}`)
+    return ['✓', 'done', [sets.map((s) => S.setText(s, o.k)).join(', '), x.feel, ...before].filter(Boolean).join(' · ')]
+  }
+  return [i + 1, i === st.cur && st.start ? 'now' : '', (S.anySets(x) ? 'started · ' : '') + S.target(o) + (x.later ? ' · later' : '')]
+}
+const rows = () => `<ul class="list">${st.ex.map((x, i) => { const [mark, cls, text] = state(x, i); return `<li><button data-go="${i}"><span class="dot ${cls}">${mark}</span><span><b>${esc(O(i).n)}</b><small>${esc(text)}</small></span></button></li>` }).join('')}</ul>`
+const credit = '<p class="credit">3D exercises by <a href="https://github.com/cihataykas/talktofit-3d-exercises">Cihat Aykaş</a> and <a href="https://github.com/devteamdrew/gym3d">devteamdrew</a>, <a href="licenses.txt">MIT</a>. Not medical advice.</p>'
+
+function list() {
+  const today = new Date(), d = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+  const open = st.ex.filter((x) => !S.closed(x)).length, begun = st.start > 0
+  app.innerHTML = `<div class="scroll"><h1>${esc(plan.t)}</h1><p class="sub">${esc([plan.w, `${plan.e.length} exercises`, begun ? elapsed() : ''].filter(Boolean).join(' · '))}</p>
+    ${plan.d && plan.d !== d && !begun ? '<p class="tip">This plan is for another day. You can still do it: it’s logged on the day you do it.</p>' : ''}
+    ${plan.m ? `<p class="tip">${esc(plan.m)}</p>` : ''}${rows()}${credit}</div>
+  <div class="foot"><button class="main" data-a="${open ? 'start' : 'end'}"><span>${open ? (begun ? 'Carry on' : 'Start workout') : 'Finish'}</span></button>${begun && open ? '<div class="row"><button data-a="end">Finish here</button></div>' : ''}</div>`
+}
+
+function end() {
+  const who = esc(plan.c || 'your coach'), open = st.ex.filter((x) => !S.closed(x)).length
+  const sets = st.ex.reduce((n, x) => n + Object.values(x.done).reduce((m, s) => m + s.length, 0), 0)
+  app.innerHTML = `<div class="scroll"><h1>${st.sent ? `Sent to ${who}` : open ? 'Finish here?' : 'All done'}</h1><p class="sub">${sets} set${sets === 1 ? '' : 's'} in ${elapsed()}${open ? ` · ${open} not done` : ''}</p>${rows()}
+    <input class="note" id="all-note" maxlength="200" placeholder="Anything ${who} should know? (optional)" value="${esc(st.note)}"></div>
+  <div class="foot"><button class="main" data-a="send" ${sets || st.ex.some((x) => x.skip) ? '' : 'disabled'}><span>${st.sent ? 'Send again' : `Send to ${who}`}</span></button>
+  <div class="row"><button data-a="list">Back</button></div></div>`
+}
+
+function overlay() {
+  document.querySelector('.veil')?.remove()
+  if (!sheet) return
+  const x = X(), v = document.createElement('div')
+  v.className = 'veil'
+  v.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${sheet === 'feel' ? `<h2>How was it?</h2><div class="feels">
+      <button class="easy" data-feel="easy">Easy<small>5 or more left in me</small></button><button class="right" data-feel="right">Right<small>3–4 left</small></button>
+      <button class="hard" data-feel="hard">Hard<small>1–2 left</small></button><button class="failed" data-feel="failed">Failed<small>couldn’t finish the reps</small></button></div>
+      <input class="note" id="x-note" maxlength="140" placeholder="Note (optional)" value="${esc(x.note)}"><div class="row" style="padding-inline:0"><button data-a="more">One more set</button><button data-a="shut">Back</button></div>`
+    : sheet === 'skip' ? `<h2>Skip ${esc(O().n)}?</h2><input class="note" id="x-note" maxlength="140" placeholder="Note (optional), then the reason" style="margin:0 0 10px" value="${esc(x.note)}"><div class="why">${S.REASONS.map((r) => `<button data-why="${r}">${r}</button>`).join('')}</div><button class="quiet" data-a="shut">Don’t skip</button>`
+    : `<h2>Copy your results</h2><p>This page isn’t open inside Telegram, so it can’t send them itself. Copy this and paste it in the chat.</p><textarea class="note" readonly>${esc(sheet.slice(5))}</textarea><button class="main" data-a="copy"><span>Copy</span></button><button class="quiet" data-a="shut">Close</button>`}</div>`
+  document.body.append(v)
+}
+
+function draw() {
+  if (view === 'do') exercise(); else { wants = ''; player?.pause(); if (view === 'end') end(); else list() }
+  overlay()
+}
+const to = (v) => { view = v; sheet = ''; editing = -1; draw() }
+function next() {
+  const i = S.nextOpen(st, st.cur)
+  if (i < 0) return to('end')
+  st.cur = i; st.ex[i].later = false
+  save(); to('do')
+}
+
+// ---- what each tap does
+const act = {
+  list: () => to('list'), end: () => to('end'), shut: () => { sheet = ''; overlay() },
+  start() {
+    if (!st.start) { st.start = Date.now(); try { tg?.enableClosingConfirmation?.() } catch { /* older app */ } }
+    if (S.closed(X())) return next()
+    save(); awake(); to('do')
+  },
+  set() {
+    const x = X(), o = O(), sets = (x.done[x.opt] ??= [])
+    if (editing >= 0) { Object.assign(sets[editing], now); editing = -1; save(); return numbers() }
+    if (st.rest > Date.now()) { st.rest = 0; save(); return press() }
+    sets.push({ ...now, t: Date.now() }); x.more = false; x.skip = ''; x.over = false
+    buzz.done()
+    const last = sets.length >= S.wanted(plan, st, st.cur)
+    st.restFor = o.r ?? 75
+    st.rest = o.k === 'm' ? 0 : Date.now() + st.restFor * 1000
+    save(); numbers()
+    if (last) { sheet = 'feel'; overlay() }
+  },
+  more() { X().more = true; sheet = ''; save(); numbers(); overlay() },
+  alt() { const x = X(), n = S.options(plan.e[st.cur]).length; x.opt = x.opt + 1 < n ? x.opt + 1 : 1; swapped() },
+  original() { X().opt = 0; swapped() },
+  enough() { sheet = 'feel'; overlay() },
+  later() { X().later = true; save(); next() },
+  skip() { sheet = 'skip'; overlay() },
+  slow() { slow = !slow; if (player) player.speed = slow ? 0.5 : 1; app.querySelector('.slow').textContent = slow ? '½×' : '1×' },
+  send() {
+    const text = S.pack(S.result(plan, st, Date.now()))
+    st.sent = Date.now(); save()
+    if (inside && tg.sendData) { try { tg.sendData(text); return } catch { /* not opened from the button */ } }
+    sheet = 'copy ' + 'workout:' + text; overlay()
+  },
+  copy() { const t = document.querySelector('.sheet textarea'); t.select(); navigator.clipboard?.writeText(t.value).then(() => { document.querySelector('.sheet .main span').textContent = 'Copied' }, () => {}) },
+}
+function swapped() { const x = X(); x.feel = ''; x.over = false; x.skip = ''; x.more = false; st.rest = 0; editing = -1; buzz.tap(); save(); draw() }
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button')
+  if (!b) { if (e.target.classList.contains('veil') && sheet !== 'feel') act.shut(); return }
+  const d = b.dataset
+  if (d.a) act[d.a]()
+  else if (d.go) { st.cur = +d.go; if (!st.start) return act.start(); st.ex[st.cur].later = false; save(); to('do') }
+  else if (d.set) { editing = editing === +d.set ? -1 : +d.set; numbers() }
+  else if (d.feel) { Object.assign(X(), { feel: d.feel, over: true, skip: '' }); buzz.tap(); next() }
+  else if (d.why) { Object.assign(X(), { skip: d.why, over: false }); st.rest = 0; buzz.tap(); next() }
+  else if (d.form !== undefined) {
+    form = d.form
+    for (const f of app.querySelectorAll('.forms button')) f.className = f === b ? (form ? 'on x' : 'on') : ''
+    const m = (catalog[wants]?.x ?? []).find(([id]) => id === form)
+    player?.compare(m ? { id: m[0], region: m[1] } : null)
+  }
+})
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'x-note') { X().note = e.target.value; save() }
+  if (e.target.id === 'all-note') { st.note = e.target.value; save() }
+})
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('note')) e.target.blur(); if (e.key === 'Escape' && sheet && sheet !== 'feel') act.shut() })
+
+let lock = null
+async function awake() { try { lock = await navigator.wakeLock?.request('screen') } catch { lock = null } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && st?.start && !st.sent) awake() })
+
+let was = false
+setInterval(() => {
+  if (!st) return
+  const t = document.getElementById('time')
+  if (t) t.textContent = elapsed()
+  const resting = st.rest > Date.now()
+  if (was && !resting && st.rest) { buzz.done(); st.rest = 0; save() }
+  was = resting
+  if (view === 'do') press()
+}, 250)
+
+async function begin() {
+  dress(); fit()
+  if (inside) {
+    for (const f of ['ready', 'expand', 'disableVerticalSwipes']) try { tg[f]?.() } catch { /* older app */ }
+    for (const [e, f] of [['themeChanged', dress], ['viewportChanged', fit], ['safeAreaChanged', fit], ['contentSafeAreaChanged', fit]]) tg.onEvent(e, f)
+  }
+  try { plan = location.hash.startsWith('#demo') ? DEMO : await S.readPlan(location.hash) } catch { plan = null }
+  if (!plan) {
+    app.innerHTML = `<div class="scroll"><h1>No workout here yet</h1><p class="sub">Open it with the Start workout button in your coach’s chat.</p><p><a href="#demo">See an example</a></p>${credit}</div>`
+    addEventListener('hashchange', () => location.reload())
+    return
+  }
+  st = (await saved()) ?? S.fresh(plan)
+  if (st.start && !st.sent) try { tg?.enableClosingConfirmation?.() } catch { /* older app */ }
+  view = st.sent ? 'end' : st.start && st.ex.some((x) => !S.closed(x)) && !S.closed(X()) ? 'do' : 'list'
+  fetch('data/catalog.json').then((r) => r.json()).then((c) => { catalog = c; if (view === 'do') draw() }).catch(() => {}).then(warm)
+  draw()
+}
+begin()

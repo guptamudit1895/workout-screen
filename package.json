@@ -1,0 +1,12 @@
+{
+  "name": "workout-screen",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --splitting --format=esm --minify --target=es2022 --outdir=docs/js --legal-comments=eof",
+    "test": "node --test"
+  },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

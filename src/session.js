@@ -1,0 +1,118 @@
+// The workout itself, with no page in it: reading the plan from the link,
+// what has been done so far, and the result that goes back to the chat.
+//
+// Plan (written by the bot, deflated, base64url, after the # of the link):
+//   {v:1, i:id, d:"YYYY-MM-DD", t:title, w:where, c:coach, e:[exercise]}
+// exercise: {n:name, c:clip, k:"r"|"s"|"m" (reps, seconds, minutes), s:sets,
+//   lo, hi, w:kg (missing = bodyweight, 0 = choose), r:rest seconds,
+//   q:cue, p:1 per side, l:last time, z:setting ("Speed 4.5"), a:[exercise]}
+// Result: {v:1, i:id, b:start, f:end, n:note, x:[
+//   {e:index, o:option, k:kind, s:[[kg|null, value]], t:time, f:feel, n:note} |
+//   {e:index, q:reason, n:note}]}
+
+export const MAX_BYTES = 4096                 // what Telegram carries back
+export const FEELS = ['easy', 'right', 'hard', 'failed']
+export const REASONS = ['Too hard', 'Pain or discomfort', 'Machine busy', 'No time', 'Not feeling it', 'Other']
+
+export async function readPlan(hash) {
+  const code = hash.replace(/^#/, '').split(/[?&]/)[0]
+  if (!/^[\w-]{20,}$/.test(code)) return null
+  const bin = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+  const text = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
+  const plan = JSON.parse(text)
+  if (plan?.v !== 1 || !plan.i || !Array.isArray(plan.e) || !plan.e.length) return null
+  return plan
+}
+
+export const fresh = (plan) => ({ v: 1, id: plan.i, start: 0, cur: 0, rest: 0, note: '', sent: 0, at: 0,
+  ex: plan.e.map(() => ({ opt: 0, done: {}, feel: '', note: '', skip: '', over: false, later: false })) })
+
+export const options = (e) => [e, ...(e.a ?? [])]
+export const option = (plan, st, i) => {
+  const e = plan.e[i], o = options(e)[st.ex[i].opt]
+  // An alternative takes what it doesn't say from the exercise it replaces.
+  return o === e ? e : { s: e.s, r: e.r, k: e.k, lo: e.lo, hi: e.hi, ...o }
+}
+export const doneSets = (x, o = x.opt) => x.done[o] ?? []
+export const anySets = (x) => Object.values(x.done).some((s) => s.length)
+/** Sets asked for on the shown option: what was done on another one counts. */
+export const wanted = (plan, st, i) => {
+  const x = st.ex[i]
+  const other = Object.entries(x.done).reduce((n, [o, s]) => n + (+o === x.opt ? 0 : s.length), 0)
+  return Math.max(1, (option(plan, st, i).s ?? 1) - other)
+}
+export const closed = (x) => x.over || Boolean(x.skip)
+
+/** The next exercise still open after i: the ones put off come last. */
+export function nextOpen(st, i) {
+  const n = st.ex.length
+  const order = [...Array(n).keys()].map((k) => (i + 1 + k) % n).filter((k) => k !== i || !closed(st.ex[k]))
+  const open = order.filter((k) => !closed(st.ex[k]))
+  return open.find((k) => !st.ex[k].later && k !== i) ?? open.find((k) => k !== i) ?? open[0] ?? -1
+}
+
+/** Where the wheels start: this exercise's last set, else the plan. */
+export function starting(o, sets) {
+  const last = sets.at(-1)
+  if (last) return { kg: last.kg, val: last.val }
+  return { kg: o.w ?? null, val: o.k === 'r' ? (o.lo ?? o.hi ?? 10) : (o.lo ?? 30) }
+}
+
+export function kgList(now) {
+  const s = new Set([now ?? 0])
+  for (let k = 0; k <= 30; k++) s.add(k)
+  for (let k = 0; k <= 200; k += 2.5) s.add(k)
+  return [...s].sort((a, b) => a - b)
+}
+export function valList(kind, now) {
+  const s = new Set([now])
+  if (kind === 'r') for (let k = 1; k <= 50; k++) s.add(k)
+  else if (kind === 'm') for (let k = 1; k <= 90; k++) s.add(k)
+  else for (let k = 5; k <= 300; k += 5) s.add(k)
+  return [...s].sort((a, b) => a - b)
+}
+
+export const num = (x) => String(+(+x).toFixed(2))
+export function target(o) {
+  const range = o.hi && o.hi !== o.lo ? `${num(o.lo)}–${num(o.hi)}` : num(o.lo ?? o.hi ?? 0)
+  const each = o.p ? ' each side' : ''
+  const kg = o.w ? ` · ${num(o.w)} kg` : o.w === 0 ? ' · pick a light weight' : ''
+  if (o.k === 'm') return `${range} min${o.s > 1 ? ` × ${o.s}` : ''}${o.z ? ` · ${o.z}` : ''}`
+  return `${o.s ?? 1} × ${range}${o.k === 's' ? ' s' : ''}${each}${kg}${o.z ? ` · ${o.z}` : ''}`
+}
+export const setText = (s, k) => (s.kg ? `${num(s.kg)} kg × ` : '') + num(s.val) + (k === 'm' ? ' min' : k === 's' ? ' s' : s.kg ? '' : ' reps')
+
+export function result(plan, st, now) {
+  const sec = (ms) => Math.round(ms / 1000)
+  const out = { v: 1, i: plan.i, b: sec(st.start || now), f: sec(now), x: [] }
+  if (st.note.trim()) out.n = st.note.trim()
+  st.ex.forEach((x, e) => {
+    const all = Object.entries(x.done).filter(([, s]) => s.length)
+    for (const [o, sets] of all) {
+      const opt = options(plan.e[e])[o]
+      const r = { e, o: +o, k: opt.k ?? plan.e[e].k, s: sets.map((s) => [s.kg || null, s.val]), t: sec(sets.at(-1).t) }
+      if (+o === x.opt || all.length === 1) {
+        if (x.feel) r.f = x.feel
+        if (x.note.trim() && !x.skip) r.n = x.note.trim()
+      }
+      out.x.push(r)
+    }
+    if (x.skip || !all.length) {
+      const r = { e, q: x.skip || 'Not done' }
+      if (x.skip && x.note.trim()) r.n = x.note.trim()
+      out.x.push(r)
+    }
+  })
+  return out
+}
+
+const size = (s) => new TextEncoder().encode(s).length
+/** As text, within what Telegram carries: only the notes are ever cut. */
+export function pack(res) {
+  let text = JSON.stringify(res)
+  for (let max = 100; size(text) > MAX_BYTES && max >= 0; max -= 20) {
+    const cut = (r) => (r.n ? { ...r, n: [...r.n].slice(0, max).join('') } : r)
+    text = JSON.stringify({ ...cut(res), x: res.x.map(cut) })
+  }
+  return text
+}

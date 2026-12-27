@@ -1,0 +1,83 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { deflateRawSync } from 'node:zlib'
+import * as S from '../src/session.js'
+
+const plan = { v: 1, i: '20270101-ab12', d: '2027-01-01', t: 'Test day', c: 'Coach', e: [
+  { n: 'Chest press machine', c: 'machine-chest-press', k: 'r', s: 3, lo: 12, hi: 15, w: 15, r: 75, a: [{ n: 'Cable press', w: 5 }, { n: 'Floor press', w: 6, lo: 10 }] },
+  { n: 'Bike', k: 'm', s: 1, lo: 8 }, { n: 'Dead bug', k: 'r', s: 2, lo: 6, p: 1 }] }
+const code = (p) => deflateRawSync(Buffer.from(JSON.stringify(p))).toString('base64url')
+
+test('the plan survives the link, with what Telegram adds after it', async () => {
+  for (const tail of ['', '?tgWebAppVersion=9.0&tgWebAppPlatform=ios', '&tgWebAppData=x']) {
+    assert.deepEqual(await S.readPlan('#' + code(plan) + tail), plan)
+  }
+  assert.equal(await S.readPlan(''), null)
+  assert.equal(await S.readPlan('#tgWebAppData=abc'), null)
+  assert.equal(await S.readPlan('#demo'), null)
+})
+
+test('an alternative fills its gaps from the exercise, and sets already done count', () => {
+  const st = S.fresh(plan)
+  st.ex[0].done[0] = [{ kg: 15, val: 12, t: 1000 }]
+  st.ex[0].opt = 1
+  const o = S.option(plan, st, 0)
+  assert.equal(o.n, 'Cable press'); assert.equal(o.lo, 12); assert.equal(o.s, 3); assert.equal(o.r, 75)
+  assert.equal(o.c, undefined)          // never the replaced exercise's animation
+  assert.equal(o.q, undefined)          // nor its cue
+  assert.equal(S.wanted(plan, st, 0), 2)
+})
+
+test('the ones put off come last', () => {
+  const st = S.fresh(plan)
+  st.ex[0].later = true
+  assert.equal(S.nextOpen(st, 0), 1)
+  st.ex[1].over = true
+  assert.equal(S.nextOpen(st, 1), 2)
+  st.ex[2].skip = 'No time'
+  assert.equal(S.nextOpen(st, 2), 0)
+  st.ex[0].over = true
+  assert.equal(S.nextOpen(st, 0), -1)
+})
+
+test('wheels start at the plan, then at the last set', () => {
+  assert.deepEqual(S.starting(plan.e[0], []), { kg: 15, val: 12 })
+  assert.deepEqual(S.starting(plan.e[0], [{ kg: 17.5, val: 10 }]), { kg: 17.5, val: 10 })
+  assert.deepEqual(S.starting(plan.e[2], []), { kg: null, val: 6 })
+  assert.ok(S.kgList(7.25).includes(7.25)); assert.ok(S.kgList(0).includes(2.5)); assert.ok(S.kgList(0).includes(200))
+})
+
+test('the result: both options of a swap, the skip and its reason', () => {
+  const st = S.fresh(plan)
+  st.start = 1_000_000
+  Object.assign(st.ex[0], { opt: 1, over: true, feel: 'easy', note: 'smooth', done: { 0: [{ kg: 15, val: 12, t: 2_000_000 }], 1: [{ kg: 5, val: 15, t: 3_000_000 }] } })
+  Object.assign(st.ex[1], { skip: 'Machine busy', note: 'all taken' })
+  const r = S.result(plan, st, 4_000_000)
+  assert.deepEqual(r.x, [
+    { e: 0, o: 0, k: 'r', s: [[15, 12]], t: 2000 },
+    { e: 0, o: 1, k: 'r', s: [[5, 15]], t: 3000, f: 'easy', n: 'smooth' },
+    { e: 1, q: 'Machine busy', n: 'all taken' }, { e: 2, q: 'Not done' }])
+})
+
+test('stopped halfway: the sets done and the reason both go', () => {
+  const st = S.fresh(plan)
+  Object.assign(st.ex[0], { skip: 'Pain or discomfort', done: { 0: [{ kg: 15, val: 8, t: 2_000_000 }] } })
+  const x = S.result(plan, st, 4_000_000).x.filter((r) => r.e === 0)
+  assert.equal(x.length, 2); assert.equal(x[1].q, 'Pain or discomfort')
+})
+
+test('never more than Telegram carries, and only notes are cut', () => {
+  const big = { ...plan, e: Array(14).fill(plan.e[0]) }
+  const st = S.fresh(big)
+  st.ex.forEach((x) => { x.note = 'बहुत भारी था '.repeat(12); x.done[0] = Array(5).fill({ kg: 22.5, val: 12, t: 1.8e12 }) })
+  const text = S.pack(S.result(big, st, 1.8e12))
+  assert.ok(new TextEncoder().encode(text).length <= S.MAX_BYTES)
+  assert.equal(JSON.parse(text).x.length, 14); assert.equal(JSON.parse(text).x[13].s.length, 5)
+})
+
+test('what the target says', () => {
+  assert.equal(S.target(plan.e[0]), '3 × 12–15 · 15 kg')
+  assert.equal(S.target(plan.e[1]), '8 min')
+  assert.equal(S.target(plan.e[2]), '2 × 6 each side')
+  assert.equal(S.target({ k: 's', s: 2, lo: 15, p: 1 }), '2 × 15 s each side')
+})
