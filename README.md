@@ -25,3 +25,7 @@ npm run build
 - [three.js](https://threejs.org) (MIT).
 
 Licence texts: [`docs/licenses.txt`](docs/licenses.txt). The rest is MIT too, see [`LICENSE`](LICENSE). Not medical advice.
+
+## A fixed link
+
+`#w.<gist>.<key>` opens a whole week from an unlisted gist (`week.json`), encrypted with AES-256-GCM. The key is only in the link, after the `#`, which a browser never sends. The page shows today's session, keeps the last copy for when there is no signal, and gives the results as text to paste in the chat. It doesn't need Telegram.

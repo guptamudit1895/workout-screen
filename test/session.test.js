@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deflateRawSync } from 'node:zlib'
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import * as S from '../src/session.js'
 
 const plan = { v: 1, i: '20270101-ab12', d: '2027-01-01', t: 'Test day', c: 'Coach', e: [
@@ -155,4 +156,34 @@ test('everything he puts in has its time', () => {
   const text = S.pack(S.result(plan, st, at + 300e3))
   assert.ok(new TextEncoder().encode(text).length <= S.MAX_BYTES)
   assert.equal(JSON.parse(text).x[0].s[1][2], 200)
+})
+
+test('the fixed link: the locked week opens with its key only, and altered data never does', async () => {
+  const key = randomBytes(32), n = randomBytes(12), week = { v: 1, at: 1.8e9, c: 'Coach', days: { '2027-01-01': { p: plan }, '2027-01-02': { r: 'Walk' } } }
+  const c = createCipheriv('aes-256-gcm', key, n); c.setAAD(Buffer.from('week1'))
+  const d = Buffer.concat([c.update(deflateRawSync(JSON.stringify(week))), c.final(), c.getAuthTag()])
+  const text = JSON.stringify({ v: 1, n: n.toString('base64url'), d: d.toString('base64url') })
+  const at = S.weekLink(`#w.${'ab12'.repeat(8)}.${key.toString('base64url')}`)
+  assert.equal(at.gist, 'ab12'.repeat(8))
+  assert.deepEqual(await S.readWeek(text, at.key), week)
+  await assert.rejects(S.readWeek(text, randomBytes(32).toString('base64url')))
+  d[5] ^= 1
+  await assert.rejects(S.readWeek(JSON.stringify({ v: 1, n: n.toString('base64url'), d: d.toString('base64url') }), at.key))
+  for (const bad of ['', '#demo', '#w.abc.def', '#w.' + 'ab12'.repeat(8), '#' + code(plan)]) assert.equal(S.weekLink(bad), null)
+})
+
+test('results to paste: packed, one message long, the sets always in', async () => {
+  const big = { ...plan, e: Array(14).fill(plan.e[0]) }, st = S.fresh(big)
+  st.start = 1.8e12
+  st.ex.forEach((x, i) => { x.note = randomBytes(60).toString('base64'); x.done[0] = Array.from({ length: 5 }, (_, j) => ({ kg: 22.5, val: 12, t: 1.8e12 + (i * 5 + j) * 61e3 })) })
+  for (let i = 0; i < 200; i++) S.mark(st, 1.8e12 + i * 7777, 'a', i % 14, i % 3)
+  const text = await S.packCopy(S.result(big, st, 1.8e12 + 5e6))
+  assert.ok(text.length <= 4000, String(text.length)); assert.match(text, /^workout:z[\w-]+$/)
+  const back = JSON.parse(inflateRawSync(Buffer.from(text.slice(9), 'base64url')))
+  assert.equal(back.x.length, 14); assert.deepEqual(back.x[13].s[4], [22.5, 12, 69 * 61])
+})
+
+test('days are the phone\'s own days', () => {
+  assert.equal(S.dayKey(new Date(2027, 0, 5, 0, 5)), '2027-01-05')
+  assert.equal(S.dayKey(S.dayDate('2027-03-01')), '2027-03-01')
 })

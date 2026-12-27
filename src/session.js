@@ -32,6 +32,32 @@ export async function readPlan(hash) {
   for (const e of plan.e) for (const o of [e, ...(e.a ?? [])]) if (o.c === 1) o.c = slug(o.n)
   return plan
 }
+// ---- the week behind one fixed link: #w.<gist>.<key>
+// The gist holds {v, n: nonce, d: AES-256-GCM of deflated JSON}. Inside: {v: 1, at: s, c: coach,
+// days: {date: {p: plan} or {r: "rest day, one line"}, with u: 1 not approved yet, w: 1 to be looked at again, x: 1 logged}}.
+const bytes = (code) => Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+export function weekLink(hash) {
+  const m = /^#w\.([0-9a-f]{20,40})\.([\w-]{43})$/.exec(hash)
+  return m && { gist: m[1], key: m[2] }
+}
+export async function readWeek(text, key) {
+  const box = JSON.parse(text), aes = await crypto.subtle.importKey('raw', bytes(key), 'AES-GCM', false, ['decrypt'])
+  const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(box.n), additionalData: new TextEncoder().encode('week1') }, aes, bytes(box.d))
+  const week = JSON.parse(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text())
+  if (week?.v !== 1 || !week.days) throw new Error('not a week')
+  return week
+}
+export const dayKey = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+export const dayDate = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d) }
+/** A result for pasting in a chat: packed, so nothing in the chat can alter it, and short enough for one message. */
+export async function packCopy(res, most = 4000) {
+  for (let max = 12000; ; max = Math.floor(max * 0.7)) {
+    const out = await new Response(new Blob([pack(res, max)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()
+    const text = 'workout:z' + btoa(String.fromCharCode(...new Uint8Array(out))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    if (text.length <= most || max < 1500) return text
+  }
+}
+
 /** Every tap that says something, with its time. A note counts once, when it was last touched. */
 export function mark(st, now, tap, e = -1, more) {
   const log = (st.log ??= [])
@@ -175,10 +201,10 @@ export function result(plan, st, now) {
 
 const size = (s) => new TextEncoder().encode(s).length
 /** As text, within what Telegram carries: the taps' times go first (the sets keep theirs), then the notes' ends. */
-export function pack(res) {
+export function pack(res, most = MAX_BYTES) {
   let text = JSON.stringify(res)
-  if (size(text) > MAX_BYTES) { const { l, ...rest } = res; res = rest; text = JSON.stringify(res) }
-  for (let max = 100; size(text) > MAX_BYTES && max >= 0; max -= 20) {
+  if (size(text) > most) { const { l, ...rest } = res; res = rest; text = JSON.stringify(res) }
+  for (let max = 100; size(text) > most && max >= 0; max -= 20) {
     const cut = (r) => (r.n ? { ...r, n: [...r.n].slice(0, max).join('') } : r)
     text = JSON.stringify({ ...cut(res), x: res.x.map(cut) })
   }

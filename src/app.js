@@ -9,7 +9,9 @@ const app = document.getElementById('app')
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const buzz = { tick: () => tg?.HapticFeedback?.selectionChanged(), done: () => tg?.HapticFeedback?.notificationOccurred('success'), tap: () => tg?.HapticFeedback?.impactOccurred('light') }
 
+let week = null, day = '', got = 0          // the week behind a fixed link, the day shown, when it was read
 let plan, st, catalog = {}, player = null, making = null
+let copied = false
 let view = 'list', editing = -1, now = {}, sheet = '', form = '', slow = false
 
 // ---- Telegram: size, colours, and no closing by a slip of the finger
@@ -34,6 +36,8 @@ function save() {
   const text = JSON.stringify(st)
   try { localStorage.setItem(key(), text) } catch { /* private mode */ }
   try { if (keeps) tg.DeviceStorage.setItem(key(), text) } catch { /* older app */ }
+  // A day begun from the fixed link stays as it was begun, also when the coach changes it meanwhile.
+  if (week) try { localStorage.setItem('d-' + day, JSON.stringify({ at: st.at, plan })) } catch { /* private mode */ }
 }
 async function saved() {
   const read = (t) => { try { const s = JSON.parse(t); return s?.v === 1 && s.ex?.length === plan.e.length ? s : null } catch { return null } }
@@ -44,6 +48,71 @@ async function saved() {
     try { if (keeps) tg.DeviceStorage.getItem(key(), (err, v) => ok(err ? null : read(v))); else ok(null) } catch { ok(null) }
   })
   return (two?.at ?? 0) > (one?.at ?? 0) ? two : one
+}
+
+// ---- the fixed link: the week, locked, from an unlisted file
+const begun = (s) => Boolean(s?.run || s?.ex?.some((x) => x.skip || S.anySets(x)))
+const mine = (d) => {
+  try {
+    const { plan } = JSON.parse(localStorage.getItem('d-' + d)), s = JSON.parse(localStorage.getItem('w-' + plan.i.replace(/[^\w-]/g, '_')))
+    return begun(s) ? { plan, s } : null
+  } catch { return null }
+}
+async function loadWeek({ gist, key }) {
+  const who = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : 'guptamudit1895'
+  let text = null
+  try {
+    const r = await fetch(`https://gist.githubusercontent.com/${who}/${gist}/raw/week.json?t=${Math.floor(Date.now() / 6e4)}`, { cache: 'no-store', signal: AbortSignal.timeout(9000) })
+    if (r.ok) text = await r.text()
+  } catch { /* no signal, or GitHub is down: the last one read */ }
+  if (text) try { const w = await S.readWeek(text, key); got = Date.now(); localStorage.setItem('w-week', text); return w } catch { /* the last good one */ }
+  try { return { ...await S.readWeek(localStorage.getItem('w-week'), key), kept: true } } catch { return null }
+}
+/** Today; or yesterday's, if he is still in the middle of it past midnight. */
+function today() {
+  const now = new Date(), y = S.dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)), late = mine(y)
+  return late && !late.s.sent && now - late.s.at < 4 * 36e5 ? y : S.dayKey(now)
+}
+async function openDay(d) {
+  day = d
+  const own = mine(d)
+  plan = own?.plan ?? week.days[d]?.p ?? null
+  st = plan ? (await saved()) ?? S.fresh(plan) : null
+  view = !plan ? 'rest' : st.sent ? 'end' : st.start && st.ex.some((x) => !S.closed(x)) && !S.closed(X()) ? 'do' : 'list'
+  sheet = ''; editing = -1
+  draw()
+  if (plan) warm()
+}
+/** The page was left open and is looked at again: a new day, or changes. Never in the middle of a workout. */
+async function again(now) {
+  if (!week || (st && begun(st) && !st.sent && day === today())) return
+  if (!now && Date.now() - got < 6e4 && day === today()) return
+  const w = await loadWeek(S.weekLink(location.hash))
+  if (w) week = w
+  if (view !== 'do') openDay(now ? day : today())
+}
+/** Earlier days with sets that were never copied: still on this phone only. */
+const left = () => Array.from({ length: 13 }, (_, i) => S.dayKey(new Date(Date.now() - (i + 1) * 864e5))).filter((d) => { const m = mine(d); return m && !m.s.sent })
+const named = (d, long) => S.dayDate(d).toLocaleDateString('en-GB', long ? { weekday: 'long', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric' })
+function days() {
+  if (!week) return ''
+  const now = S.dayKey(new Date()), all = [...new Set([...Object.keys(week.days).filter((d) => d >= now), ...left(), day, now])].sort()
+  return `<div class="days">${all.map((d) => `<button data-day="${d}" class="${d === day ? 'on' : ''}${week.days[d]?.p || d < now ? '' : ' off'}">${d === now ? 'Today' : named(d)}</button>`).join('')}</div>`
+}
+function news() {
+  if (!week) return ''
+  const one = week.days[day] ?? {}, who = esc(week.c || 'Your coach'), at = new Date(week.at * 1000), old = Date.now() - at > 36 * 36e5, tips = []
+  if (day < S.dayKey(new Date()) && st && !st.sent) tips.push('Not copied yet: finish it here, then copy your results.')
+  if (one.x) tips.push(`${who} has already logged this one.`)
+  if (one.u) tips.push('Not approved yet: this is the proposal.')
+  if (one.w) tips.push(`${who} has to look at this day again. Until then: only the easy warm-up and a flat walk.`)
+  if (old) tips.push(`${who} hasn’t updated this since then, so it doesn’t know how your body feels today. If anything hurts, do less.`)
+  return `<p class="when">Updated ${esc(at.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }))}${week.kept ? ' · no connection, last saved copy' : ''} · <button data-a="reload">Check again</button></p>${tips.map((t) => `<p class="tip">${t}</p>`).join('')}`
+}
+function rest() {
+  const one = week.days[day]
+  app.innerHTML = `<div class="scroll">${days()}<h1>${one ? 'Rest day' : 'No plan for this day'}</h1><p class="sub">${esc(named(day, true))}</p>
+    ${one ? (one.r ? `<p class="tip">${esc(one.r)}</p>` : '') : '<p class="tip">Nothing is saved for this day. Pick another day above, or go for an easy walk.</p>'}${news()}${credit}</div>`
 }
 
 // ---- the 3D figure: one canvas for the whole session, moved between screens
@@ -172,21 +241,21 @@ const rows = () => `<ul class="list">${st.ex.map((x, i) => { const [mark, cls, t
 const credit = '<p class="credit">3D exercises by <a href="https://github.com/cihataykas/talktofit-3d-exercises">Cihat Aykaş</a> and <a href="https://github.com/devteamdrew/gym3d">devteamdrew</a>, <a href="licenses.txt">MIT</a>. Not medical advice.</p>'
 
 function list() {
-  const today = new Date(), d = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
-  const open = st.ex.filter((x) => !S.closed(x)).length, begun = st.start > 0
+  const d = S.dayKey(new Date())
+  const open = st.ex.filter((x) => !S.closed(x)).length, on = st.start > 0
   const real = plan.e.filter((e) => !e.b).length, before = plan.e.length - real
-  app.innerHTML = `<div class="scroll"><h1>${esc(plan.t)}</h1><p class="sub">${esc([plan.w, `${before ? 'warm-up + ' : ''}${real} exercise${real === 1 ? '' : 's'}`, begun ? elapsed() : ''].filter(Boolean).join(' · '))}</p>
-    ${plan.d && plan.d !== d && !begun ? '<p class="tip">This plan is for another day. You can still do it: it’s logged on the day you do it.</p>' : ''}
-    ${plan.m ? `<p class="tip">${esc(plan.m)}</p>` : ''}${rows()}${credit}</div>
-  <div class="foot"><button class="main" data-a="${open ? 'start' : 'end'}"><span>${open ? (begun ? 'Carry on' : 'Start workout') : 'Finish'}</span></button>${begun && open ? '<div class="row"><button data-a="end">Finish here</button></div>' : ''}</div>`
+  app.innerHTML = `<div class="scroll">${days()}<h1>${esc(plan.t)}</h1><p class="sub">${esc([plan.w, `${before ? 'warm-up + ' : ''}${real} exercise${real === 1 ? '' : 's'}`, on ? elapsed() : ''].filter(Boolean).join(' · '))}</p>
+    ${plan.d && plan.d !== d && !on ? '<p class="tip">This plan is for another day. You can still do it: it’s logged on the day you do it.</p>' : ''}
+    ${news()}${plan.m ? `<p class="tip">${esc(plan.m)}</p>` : ''}${rows()}${credit}</div>
+  <div class="foot"><button class="main" data-a="${open ? 'start' : 'end'}"><span>${open ? (on ? 'Carry on' : 'Start workout') : 'Finish'}</span></button>${on && open ? '<div class="row"><button data-a="end">Finish here</button></div>' : ''}</div>`
 }
 
 function end() {
   const who = esc(plan.c || 'your coach'), open = st.ex.filter((x) => !S.closed(x)).length
   const sets = st.ex.reduce((n, x) => n + Object.values(x.done).reduce((m, s) => m + s.length, 0), 0)
-  app.innerHTML = `<div class="scroll"><h1>${st.sent ? `Sent to ${who}` : open ? 'Finish here?' : 'All done'}</h1><p class="sub">${sets} set${sets === 1 ? '' : 's'} in ${elapsed()}${open ? ` · ${open} not done` : ''}</p>${rows()}
-    <input class="note" id="all-note" maxlength="200" placeholder="Anything ${who} should know? (optional)" value="${esc(st.note)}"></div>
-  <div class="foot"><button class="main" data-a="send" ${sets || st.ex.some((x) => x.skip) ? '' : 'disabled'}><span>${st.sent ? 'Send again' : `Send to ${who}`}</span></button>
+  app.innerHTML = `<div class="scroll">${days()}<h1>${st.sent ? (week ? 'Copied' : `Sent to ${who}`) : open ? 'Finish here?' : 'All done'}</h1><p class="sub">${sets} set${sets === 1 ? '' : 's'} in ${elapsed()}${open ? ` · ${open} not done` : ''}</p>${rows()}
+    ${week && st.sent ? `<p class="tip">Paste it in ${who}’s chat, if you haven’t yet. It waits there for up to a day if ${who} is offline.</p>` : ''}<input class="note" id="all-note" maxlength="200" placeholder="Anything ${who} should know? (optional)" value="${esc(st.note)}"></div>
+  <div class="foot"><button class="main" data-a="send" ${sets || st.ex.some((x) => x.skip) ? '' : 'disabled'}><span>${week ? (st.sent ? 'Copy again' : 'Copy my results') : st.sent ? 'Send again' : `Send to ${who}`}</span></button>
   <div class="row"><button data-a="list">Back</button></div></div>`
 }
 
@@ -209,12 +278,12 @@ function overlay() {
       <input class="note" id="x-note" maxlength="140" placeholder="Note (optional)" value="${esc(x.note)}"><div class="row" style="padding-inline:0"><button data-a="more">One more set</button><button data-a="shut">Back</button></div>`
     : sheet === 'history' ? past()
     : sheet === 'skip' ? `<h2>Skip ${esc(O().n)}?</h2><input class="note" id="x-note" maxlength="140" placeholder="Note (optional), then the reason" style="margin:0 0 10px" value="${esc(x.note)}"><div class="why">${S.REASONS.map((r) => `<button data-why="${r}">${r}</button>`).join('')}</div><button class="quiet" data-a="shut">Don’t skip</button>`
-    : `<h2>Copy your results</h2><p>This page isn’t open inside Telegram, so it can’t send them itself. Copy this and paste it in the chat.</p><textarea class="note" readonly>${esc(sheet.slice(5))}</textarea><button class="main" data-a="copy"><span>Copy</span></button><button class="quiet" data-a="shut">Close</button>`}</div>`
+    : `<h2>${copied ? 'Copied' : 'Copy your results'}</h2><p>${week ? '' : 'This page isn’t open inside Telegram, so it can’t send them itself. '}${copied ? 'Now paste it' : 'Copy this and paste it'} in ${esc(plan.c || 'your coach')}’s chat, all of it, as one message.</p><textarea class="note" readonly>${esc(sheet.slice(5))}</textarea><button class="main" data-a="copy"><span>${copied ? 'Copy again' : 'Copy'}</span></button><button class="quiet" data-a="shut">Close</button>`}</div>`
   document.body.append(v)
 }
 
 function draw() {
-  if (view === 'do') exercise(); else { wants = ''; player?.pause(); if (view === 'end') end(); else list() }
+  if (view === 'do') exercise(); else { wants = ''; player?.pause(); if (view === 'end') end(); else if (view === 'rest') rest(); else list() }
   overlay()
 }
 const to = (v) => { view = v; sheet = ''; editing = -1; draw() }
@@ -275,13 +344,19 @@ const act = {
   history() { sheet = 'history'; overlay() },
   skip() { sheet = 'skip'; overlay() },
   slow() { slow = !slow; if (player) player.speed = slow ? 0.5 : 1; app.querySelector('.slow').textContent = slow ? '½×' : '1×' },
-  send() {
-    const text = S.pack(S.result(plan, st, Date.now()))
-    st.sent = Date.now(); save()
-    if (inside && tg.sendData) { try { tg.sendData(text); return } catch { /* not opened from the button */ } }
-    sheet = 'copy ' + 'workout:' + text; overlay()
+  async send() {
+    const res = S.result(plan, st, Date.now())
+    if (!week && inside && tg.sendData) { st.sent = Date.now(); save(); try { tg.sendData(S.pack(res)); return } catch { /* not opened from the button */ } }
+    sheet = 'copy ' + await S.packCopy(res); copied = false; overlay()
+    await act.copy()
   },
-  copy() { const t = document.querySelector('.sheet textarea'); t.select(); navigator.clipboard?.writeText(t.value).then(() => { document.querySelector('.sheet .main span').textContent = 'Copied' }, () => {}) },
+  /** Only a copy that worked counts as sent: else the page still says what to do. */
+  async copy() {
+    const t = document.querySelector('.sheet textarea')
+    try { await navigator.clipboard.writeText(t.value) } catch { t.focus(); t.select(); try { if (!document.execCommand('copy')) return } catch { return } }
+    copied = true; st.sent = Date.now(); buzz.done(); save(); draw()
+  },
+  reload() { got = 0; again(true) },
 }
 function swapped() { const x = X(); x.feel = ''; x.over = false; x.skip = ''; x.more = false; st.rest = 0; editing = -1; tap('a', st.cur, x.opt); buzz.tap(); save(); draw() }
 
@@ -307,6 +382,7 @@ document.addEventListener('click', (e) => {
   if (!b) { if (e.target.classList.contains('veil') && sheet !== 'feel') act.shut(); return }
   const d = b.dataset
   if (d.a) act[d.a]()
+  else if (d.day) openDay(d.day)
   else if (d.go) { st.cur = +d.go; if (!st.start) return act.start(); st.ex[st.cur].later = false; save(); to('do') }
   else if (d.set) { editing = editing === +d.set ? -1 : +d.set; numbers() }
   else if (d.feel) { Object.assign(X(), { feel: d.feel, over: true, skip: '' }); tap('f', st.cur); buzz.tap(); next() }
@@ -330,7 +406,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.
 
 let lock = null
 async function awake() { try { lock = await navigator.wakeLock?.request('screen') } catch { lock = null } }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && st?.start && !st.sent) awake() })
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (st?.start && !st.sent) awake(); again() })
 
 let was = false
 setInterval(() => {
@@ -350,10 +426,21 @@ async function begin() {
     for (const f of ['ready', 'expand', 'disableVerticalSwipes']) try { tg[f]?.() } catch { /* older app */ }
     for (const [e, f] of [['themeChanged', dress], ['viewportChanged', fit], ['safeAreaChanged', fit], ['contentSafeAreaChanged', fit]]) tg.onEvent(e, f)
   }
+  addEventListener('hashchange', () => location.reload())
+  const at = S.weekLink(location.hash)
+  if (at) {
+    week = await loadWeek(at)
+    if (!week) {
+      app.innerHTML = `<div class="scroll"><h1>The plan didn’t load</h1><p class="sub">No connection, or this link is incomplete. Check the signal and try again.</p><button class="main" onclick="location.reload()"><span>Try again</span></button></div>`
+      return
+    }
+    try { for (const k of Object.keys(localStorage)) if (/^d-\d/.test(k) && Date.now() - S.dayDate(k.slice(2)) > 14 * 864e5) localStorage.removeItem(k) } catch { /* private mode */ }
+    fetch('data/catalog.json', { cache: 'no-cache' }).then((r) => r.json()).then((c) => { catalog = c; if (view === 'do') draw() }).catch(() => {})
+    return openDay(today())
+  }
   try { plan = location.hash.startsWith('#demo') ? DEMO : await S.readPlan(location.hash) } catch { plan = null }
   if (!plan) {
     app.innerHTML = `<div class="scroll"><h1>No workout here yet</h1><p class="sub">Open it with the Start workout button in your coach’s chat.</p><p><a href="#demo">See an example</a></p>${credit}</div>`
-    addEventListener('hashchange', () => location.reload())
     return
   }
   st = (await saved()) ?? S.fresh(plan)

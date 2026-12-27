@@ -106,6 +106,12 @@ h1,h2,p{margin:0}
 .dot{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-content:center;background:var(--soft);font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
 .dot.done{background:var(--good);color:var(--bg)}.dot.now{background:var(--main);color:var(--on-main)}
 .tip{background:var(--soft);border-radius:13px;padding:11px 14px;margin:0 0 12px;font-size:15px}
+.when{color:var(--dim);font-size:13px;margin:0 0 12px}.when button{color:var(--go);font-size:13px;padding:6px 2px}
+.days{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 16px}
+.days::-webkit-scrollbar{display:none}
+.days button{flex:none;min-height:38px;padding:0 13px;border-radius:11px;background:var(--soft);font-size:14px;font-weight:600}
+.days .off{color:var(--dim);font-weight:400}
+.days .on{background:var(--main);color:var(--on-main);font-weight:600}
 .foot{flex:none;padding-bottom:2px}
 .credit{color:var(--dim);font-size:13px;margin-top:18px}.credit a{color:inherit}
 textarea.note{min-height:110px;padding:12px;font-size:13px}
