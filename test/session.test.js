@@ -54,8 +54,8 @@ test('the result: both options of a swap, the skip and its reason', () => {
   Object.assign(st.ex[1], { skip: 'Machine busy', note: 'all taken' })
   const r = S.result(plan, st, 4_000_000)
   assert.deepEqual(r.x, [
-    { e: 0, o: 0, k: 'r', s: [[15, 12]], t: 2000 },
-    { e: 0, o: 1, k: 'r', s: [[5, 15]], t: 3000, f: 'easy', n: 'smooth' },
+    { e: 0, o: 0, k: 'r', s: [[15, 12, 1000]], t: 2000 },
+    { e: 0, o: 1, k: 'r', s: [[5, 15, 2000]], t: 3000, f: 'easy', n: 'smooth' },
     { e: 1, q: 'Machine busy', n: 'all taken' }, { e: 2, q: 'Not done' }])
 })
 
@@ -66,7 +66,7 @@ test('stopped halfway: the sets done and the reason both go', () => {
   assert.equal(x.length, 2); assert.equal(x[1].q, 'Pain or discomfort')
 })
 
-test('never more than Telegram carries, and only notes are cut', () => {
+test('never more than Telegram carries: the sets always arrive', () => {
   const big = { ...plan, e: Array(14).fill(plan.e[0]) }
   const st = S.fresh(big)
   st.ex.forEach((x) => { x.note = 'बहुत भारी था '.repeat(12); x.done[0] = Array(5).fill({ kg: 22.5, val: 12, t: 1.8e12 }) })
@@ -112,4 +112,47 @@ test('the row of forms: the next one comes under the finger', () => {
   assert.equal(S.follow(chips, 4, 340, 374, 356), 356)
   assert.equal(under(2, 60, 280), 1)
   assert.equal(S.follow(chips, 0, 60, 374, 0), 0)
+})
+
+test('Alternative goes 1/3, 2/3, 3/3 and back to the original', () => {
+  const e = { n: 'A', a: [{ n: 'B' }, { n: 'C' }, { n: 'D' }] }
+  const seen = []
+  for (let opt = 0, i = 0; i < 5; i++, opt = S.nextOption(e, opt)) seen.push(S.options(e)[opt].n + ' ' + S.altLabel(e, opt))
+  assert.deepEqual(seen.map((s) => s[0]).join(''), 'ABCDA')
+  assert.match(seen[1], /Alt 1\/3$/); assert.match(seen[3], /Alt 3\/3/); assert.equal(seen[4], 'A Alternative')
+  assert.equal(S.nextOption({ n: 'A', a: [{ n: 'B' }] }, 1), 0)
+})
+
+test('a clip named as its exercise travels as 1', async () => {
+  const p = { v: 1, i: '20270101-ab12', e: [{ n: 'Neck rotation (right)', c: 1, k: 'r', lo: 5, a: [{ n: 'Svend press', c: 1 }, { n: 'X', c: 'other' }] }] }
+  const e = (await S.readPlan('#' + code(p))).e[0]
+  assert.deepEqual([e.c, e.a[0].c, e.a[1].c], ['neck-rotation-right', 'svend-press', 'other'])
+})
+
+test('the timer: ends at its time also when the page was closed, pauses, and counts what was done', () => {
+  const at = 1e12, min = 6e4, run = S.startRun(1, 0, 10, at)
+  assert.equal(S.leftOf(run, at + 4 * min), 6 * min)
+  assert.deepEqual(S.ranFor(run, at + 3 * 60 * min), { val: 10, t: at + 10 * min })
+  const held = S.pauseRun(run, at + 4 * min)
+  assert.equal(S.leftOf(held, at + 50 * min), 6 * min)
+  const on = S.goOn(held, at + 50 * min)
+  assert.deepEqual(S.ranFor(on, at + 60 * min), { val: 10, t: at + 56 * min })
+  assert.equal(S.ranFor(run, at + 20e3), null)
+  assert.equal(S.ranFor(run, at + 7.4 * min).val, 7)
+  assert.equal(S.ranFor(held, at + 90 * min).val, 4)
+})
+
+test('everything he puts in has its time', () => {
+  const st = S.fresh(plan), at = 1.8e12
+  st.start = at; S.mark(st, at, 's')
+  st.ex[0].done[0] = [{ kg: 15, val: 12, t: at + 60e3 }, { kg: 15, val: 11, t: at + 200e3 }]
+  S.mark(st, at + 90e3, 'n', 0); S.mark(st, at + 95e3, 'n', 0); S.mark(st, at + 210e3, 'f', 0); S.mark(st, at + 220e3, 'a', 1, 1)
+  const r = S.result(plan, st, at + 300e3)
+  assert.deepEqual(r.x[0].s, [[15, 12, 60], [15, 11, 200]])
+  assert.deepEqual(r.l, [[0, 's', -1], [95, 'n', 0], [210, 'f', 0], [220, 'a', 1, 1]])
+  for (let i = 0; i < 199; i++) S.mark(st, at + i * 1e3, 'a', i % 3, i)
+  st.ex.forEach((x) => { x.note = 'é'.repeat(140); x.skip = 'Other' })
+  const text = S.pack(S.result(plan, st, at + 300e3))
+  assert.ok(new TextEncoder().encode(text).length <= S.MAX_BYTES)
+  assert.equal(JSON.parse(text).x[0].s[1][2], 200)
 })

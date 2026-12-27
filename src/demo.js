@@ -1,8 +1,11 @@
 // A made-up session, to look at the page without a coach: open it at #demo.
 export const DEMO = { v: 1, i: 'demo', t: 'Example: upper body', w: 'Floor 1', c: 'your coach', e: [
-  { n: 'Exercise bike', c: 'indoor-cycling-spin-bike', k: 'm', s: 1, lo: 8, z: 'easy', q: 'Tall back, easy pace.' },
+  { n: 'Treadmill walk', c: 'treadmill-walk', b: 1, k: 'm', s: 1, lo: 5, q: 'Flat and easy, stand tall.' },
+  { n: 'Band pull-apart', c: 'band-pull-apart', b: 1, k: 'r', s: 1, lo: 12, q: 'Light band. Shoulders low, squeeze the shoulder blades.' },
+  { n: 'Serratus wall slide', c: 'serratus-wall-slide', b: 1, k: 'r', s: 1, lo: 8, q: 'Forearms on the wall, reach up and slightly forward.' },
+  { n: 'Chest press machine', c: 'machine-chest-press', b: 1, k: 'r', s: 1, lo: 10, w: 7.5, u: 2.5, q: 'Light: only rehearse the movement.' },
   { n: 'Chest press machine', c: 'machine-chest-press', k: 'r', s: 2, lo: 12, hi: 15, w: 15, r: 75, u: 2.5, q: 'Back and head on the pad, feet flat.',
-    a: [{ n: 'Cable chest press', c: 'cable-chest-press', w: 5, q: 'Stand tall, ribs down.' }, { n: 'Dumbbell bench press', c: 'dumbbell-bench-press', w: 5, q: 'Feet flat, no arch.' }] },
+    a: [{ n: 'Cable chest press', c: 'cable-chest-press', w: 5, q: 'Stand tall, ribs down.' }, { n: 'Dumbbell bench press', c: 'dumbbell-bench-press', w: 5, q: 'Feet flat, no arch.' }, { n: 'Svend press', c: 'svend-press', w: 5, q: 'Squeeze the plate, arms at chest height.' }] },
   { n: 'Lat pulldown', c: 'wide-grip-lat-pulldown', k: 'r', s: 2, lo: 12, hi: 15, w: 25, r: 75, q: 'Sit tall, bar to the upper chest.',
     a: [{ n: 'Straight-arm pulldown', c: 'straight-arm-lat-pulldown', w: 10, q: 'Arms long, hips still.' }] },
   { n: 'Dumbbell bicep curl', c: 'dumbbell-curl', k: 'r', s: 3, lo: 12, hi: 15, w: 5, r: 60, u: [2.5, 5, 7.5, 10, 15], up: [1, 7.5, 8, 10], y: 'Up from 5 kg: easy 3 times in a row', q: 'Elbows still, lower slowly.',

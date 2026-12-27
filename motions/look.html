@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#fff;font:12px sans-serif"><div id=app></div><script type=module>
+// Pictures of a clip for whoever checks it: the good form at the start, middle and end and from the side, then each mistake.
+const q=new URLSearchParams(location.search), ids=q.get('ids').split(','), W=+q.get('w'), H=+q.get('h'), app=document.getElementById('app')
+const t=await (await fetch('js/app.js')).text(), m=await import('./js/'+t.match(/player-[A-Z0-9]+\.js/)[0])
+const c=document.createElement('canvas'); c.style.cssText=`position:fixed;left:-9999px;width:${W}px;height:${H}px`; document.body.append(c)
+const P=new m.ExercisePlayer(c,{data:'data'})
+for(const id of ids){ const row=document.createElement('div'); row.style.cssText=`display:flex;flex-wrap:wrap;box-shadow:inset 0 -1px #ccc`; app.append(row)
+  try{ await P.load(id,'male',[1,.8,.6,.5]); P.pause(); P.controls.autoRotate=false; const g=P.loaded.skin.clip.header.guides||{}
+    const list=[['start',0,0],['middle',0,.24],['end',0,.46],['later',0,.74],['side',1,.46],...Object.keys(g).map(f=>[f,2,.46])]
+    for(const [name,kind,at] of list){ const bad=kind==2; P.weights=bad&&P.loaded.skin.modes.includes(name)?{[name]:1}:{good:1}; P.mistake=bad?{id:name,region:'elbows'}:null; P.clock=Math.round(at*P.frames); let v=bad?P.view(g[name]):P.home
+      if(kind==1){ const a=Math.atan2(v.from.x,v.from.z)+1.3, f=v.from.clone(); f.set(Math.sin(a),.2,Math.cos(a)).normalize(); v={...v,from:f} }
+      P.look(v); P.draw(); P.renderer.render(P.scene,P.camera); const o=document.createElement('canvas'); o.width=W*2;o.height=H*2;o.style.cssText=`width:${W}px;height:${H}px`; o.getContext('2d').drawImage(c,0,0,W*2,H*2)
+      const d=document.createElement('div'); d.style.cssText='position:relative'; d.innerHTML=`<b style="position:absolute;left:4px;top:3px;color:${bad?'#c00':'#000'}">${name=='start'?id:bad?'wrong: '+name:name}</b>`; d.prepend(o); row.append(d) } }catch(e){ row.textContent=id+': '+e.message } }
+</script>

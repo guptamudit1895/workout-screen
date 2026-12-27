@@ -20,6 +20,7 @@ npm run build
 ## Credits
 
 - 3D player, exercise clips and form mistakes: [cihataykas/talktofit-3d-exercises](https://github.com/cihataykas/talktofit-3d-exercises) (MIT), in `src/player` (with small changes) and `docs/data`.
+- The exercises marked "3D by" the coach are in `motions/own`, made with the same author's builder (`motions`, MIT).
 - Equipment models: [devteamdrew/gym3d](https://github.com/devteamdrew/gym3d) (MIT).
 - [three.js](https://threejs.org) (MIT).
 

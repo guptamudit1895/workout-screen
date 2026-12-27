@@ -64,11 +64,14 @@ async function show(clip) {
     p.speed = slow ? 0.5 : 1
     await p.load(clip, 'male', (catalog[clip]?.m ?? []).map(([, share]) => share))
     if (wants === clip) box?.remove()
+    move()
   } catch (e) {
     if (e?.name === 'AbortError' || wants !== clip) return
     if (box) box.textContent = 'The animation didn’t load. The numbers below work without it.'
   }
 }
+/** An exercise by the clock stands still until its timer runs. */
+function move() { if (view === 'do' && timed() && !running()?.end && !form) player?.pause(); else player?.play() }
 async function warm() {
   try {
     const p = await getPlayer()
@@ -79,6 +82,10 @@ async function warm() {
 // ---- the parts of the screen
 const X = () => st.ex[st.cur]
 const O = (i = st.cur) => S.option(plan, st, i)
+const timed = (i = st.cur) => O(i).k === 'm'
+const running = () => (st.run?.e === st.cur ? st.run : null)
+const tap = (...a) => S.mark(st, Date.now(), ...a)
+const warmup = (i) => Boolean(plan.e[i].b)
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const elapsed = () => (st.start ? clock(Math.min(5 * 3600, (Date.now() - st.start) / 1000)) : '0:00')
 
@@ -87,18 +94,18 @@ const bar = () => `<div class="bar"><button data-a="list">List</button><div clas
 function exercise() {
   const x = X(), o = O(), opts = S.options(plan.e[st.cur]), marks = catalog[o.c]?.x ?? []
   app.innerHTML = `<div class="stage">${bar()}<div class="none">${o.c ? 'Loading…' : esc(o.q || 'No animation for this one')}</div>
-    ${o.c ? `<button class="slow" data-a="slow" aria-label="Speed">${slow ? '½×' : '1×'}</button><div class="forms"><button class="on" data-form="">Correct form</button>${marks.map(([id, , label]) => `<button data-form="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : ''}</div>
-  <div class="head">${x.opt ? `<div class="swap">Instead of ${esc(opts[0].n)} · <button data-a="original">Go back</button></div>` : ''}
+    ${o.c ? `<button class="slow" data-a="slow" aria-label="Speed">${slow ? '½×' : '1×'}</button><span class="made">3D by ${esc(catalog[o.c]?.o ? plan.c || 'your coach' : 'cihataykas · GitHub')}</span><div class="forms"><button class="on" data-form="">Correct form</button>${marks.map(([id, , label]) => `<button data-form="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : ''}</div>
+  <div class="head">${warmup(st.cur) ? `<div class="warm">Warm-up ${plan.e.slice(0, st.cur + 1).filter((e) => e.b).length} of ${plan.e.filter((e) => e.b).length}</div>` : ''}${x.opt ? `<div class="swap">Instead of ${esc(opts[0].n)} · <button data-a="original">Go back</button></div>` : ''}
     <h1>${esc(o.n)}</h1>
     <p class="goal">${esc(S.target(x.opt ? { ...o, s: S.wanted(plan, st, st.cur) } : o))}${o.h && !o.y ? ` <span class="last">· last time ${esc(S.past(o.h.at(-1), o.k).text)}</span>` : ''}</p>
     ${o.y ? `<p class="up">${esc(o.y)}</p>` : ''}
     ${o.q && o.c ? `<p class="cue">${esc(o.q)}</p>` : ''}</div>
-  <div class="setrow"><div class="sets"></div><button class="hist" data-a="history">History</button></div><div class="wheels"></div>
+  <div class="setrow"><div class="sets"></div>${timed() ? '<button class="hist" data-a="did" id="did">Already done</button>' : ''}${warmup(st.cur) ? '' : '<button class="hist" data-a="history">History</button>'}</div><div class="wheels"></div>
   <button class="main" data-a="set"><span></span></button>
-  <div class="row"><button class="wide" data-a="alt" ${opts.length > 1 ? '' : 'disabled'}>${x.opt && opts.length > 2 ? `Another (${x.opt}/${opts.length - 1})` : 'Alternative'}</button><button data-a="later" id="later">Later</button><button data-a="skip">Skip</button></div>`
+  <div class="row"><button class="wide" data-a="alt" ${opts.length > 1 ? '' : 'disabled'}>${S.altLabel(plan.e[st.cur], x.opt)}</button><button data-a="later" id="later">Later</button><button data-a="skip">Skip</button></div>`
   form = ''
   if (o.c) { app.querySelector('.stage').prepend(canvas); show(o.c) } else { wants = ''; player?.pause() }
-  if (o.c && player) player.play()
+  if (o.c && player) move()
   numbers()
 }
 
@@ -114,10 +121,11 @@ function numbers() {
   const from = editing >= 0 ? sets[editing] : S.starting(o, sets)
   now = { kg: from.kg, val: from.val }
   const box = app.querySelector('.wheels')
+  if (running()) { box.innerHTML = '<div class="timer" role="timer"><b></b><small></small><div class="track"><i></i></div></div>'; return press() }
   box.innerHTML = `${o.w == null ? '' : '<div></div>'}<div></div>`
   if (o.w != null) wheel(box.firstChild, { values: S.kgList(now.kg, o.u).map((v) => ({ value: v, text: S.num(v) })), value: now.kg ?? 0, label: 'Weight', unit: 'kg', onTick: buzz.tick, onChange: (v) => { now.kg = v } })
   const unit = { r: 'reps', s: 'sec', m: 'min' }[o.k]
-  wheel(box.lastChild, { values: S.valList(o.k, now.val).map((v) => ({ value: v, text: S.num(v) })), value: now.val, label: unit, unit, onTick: buzz.tick, onChange: (v) => { now.val = v } })
+  wheel(box.lastChild, { values: S.valList(o.k, now.val).map((v) => ({ value: v, text: S.num(v) })), value: now.val, label: unit, unit, onTick: buzz.tick, onChange: (v) => { now.val = v; if (o.k === 'm') press() } })
   press()
 }
 
@@ -125,20 +133,34 @@ function press() {
   const b = app.querySelector('.main[data-a=set]')
   if (!b) return
   const x = X(), sets = S.doneSets(x), left = (st.rest - Date.now()) / 1000
-  const n = sets.length + 1, all = S.wanted(plan, st, st.cur)
+  const run = running(), l = document.getElementById('later')
+  for (const a of ['alt', 'skip']) { const other = app.querySelector(`.row [data-a=${a}]`); if (other) other.disabled = Boolean(run) || (a === 'alt' && S.options(plan.e[st.cur]).length < 2) }
+  document.getElementById('did')?.toggleAttribute('hidden', Boolean(run) || editing >= 0)
+  if (run) {
+    const ms = S.leftOf(run, Date.now()), all = run.mins * 6e4, box = app.querySelector('.timer')
+    box.classList.toggle('paused', !run.end)
+    box.children[0].textContent = clock(Math.ceil(ms / 1000))
+    box.children[1].textContent = `${run.end ? 'left' : 'paused'} · ${clock((all - ms) / 1000)} of ${S.num(run.mins)} min`
+    box.querySelector('i').style.transform = `scaleX(${1 - ms / all})`
+    b.classList.remove('resting')
+    b.firstChild.textContent = run.end ? 'Pause' : 'Go on'
+    l.textContent = 'Stop here'; l.dataset.a = 'stop'
+    return
+  }
+  const n = sets.length + 1
   const resting = left > 0 && editing < 0
   b.classList.toggle('resting', resting)
   if (resting) b.style.setProperty('--left', Math.min(1, left / (st.restFor || 75)))
   b.firstChild.textContent = editing >= 0 ? `Save set ${editing + 1}` : resting ? `Rest ${clock(Math.ceil(left))} · tap when ready`
-    : O().k === 'm' && all === 1 ? 'Done' : `Set ${n} done`
+    : timed() ? `Start ${S.num(now.val)} min` : `Set ${n} done`
   // With a set in, the exercise can be ended here, short of the plan or past it.
-  const l = document.getElementById('later')
   l.textContent = sets.length ? 'Finish it' : 'Later'
   l.dataset.a = sets.length ? 'enough' : 'later'
 }
 
 const state = (x, i) => {
   const o = O(i), sets = S.doneSets(x)
+  if (st.run?.e === i) return [i + 1, 'now', `${st.run.end ? 'running' : 'paused'} · ${clock(Math.ceil(S.leftOf(st.run, Date.now()) / 1000))} left`]
   if (x.skip) return ['–', '', `Skipped: ${x.skip}`]
   if (x.over) {
     const before = Object.entries(x.done).filter(([k, s]) => +k !== x.opt && s.length).map(([k, s]) => `${S.options(plan.e[i])[k].n}: ${s.map((y) => S.setText(y, plan.e[i].k)).join(', ')}`)
@@ -146,13 +168,14 @@ const state = (x, i) => {
   }
   return [i + 1, i === st.cur && st.start ? 'now' : '', (S.anySets(x) ? 'started · ' : '') + S.target(o) + (x.later ? ' · later' : '')]
 }
-const rows = () => `<ul class="list">${st.ex.map((x, i) => { const [mark, cls, text] = state(x, i); return `<li><button data-go="${i}"><span class="dot ${cls}">${mark}</span><span><b>${esc(O(i).n)}</b><small>${esc(text)}</small></span></button></li>` }).join('')}</ul>`
+const rows = () => `<ul class="list">${st.ex.map((x, i) => { const [mark, cls, text] = state(x, i); return `<li><button data-go="${i}"><span class="dot ${cls}">${mark}</span><span><b>${esc(O(i).n)}</b><small>${warmup(i) ? 'Warm-up · ' : ''}${esc(text)}</small></span></button></li>` }).join('')}</ul>`
 const credit = '<p class="credit">3D exercises by <a href="https://github.com/cihataykas/talktofit-3d-exercises">Cihat Aykaş</a> and <a href="https://github.com/devteamdrew/gym3d">devteamdrew</a>, <a href="licenses.txt">MIT</a>. Not medical advice.</p>'
 
 function list() {
   const today = new Date(), d = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
   const open = st.ex.filter((x) => !S.closed(x)).length, begun = st.start > 0
-  app.innerHTML = `<div class="scroll"><h1>${esc(plan.t)}</h1><p class="sub">${esc([plan.w, `${plan.e.length} exercises`, begun ? elapsed() : ''].filter(Boolean).join(' · '))}</p>
+  const real = plan.e.filter((e) => !e.b).length, before = plan.e.length - real
+  app.innerHTML = `<div class="scroll"><h1>${esc(plan.t)}</h1><p class="sub">${esc([plan.w, `${before ? 'warm-up + ' : ''}${real} exercise${real === 1 ? '' : 's'}`, begun ? elapsed() : ''].filter(Boolean).join(' · '))}</p>
     ${plan.d && plan.d !== d && !begun ? '<p class="tip">This plan is for another day. You can still do it: it’s logged on the day you do it.</p>' : ''}
     ${plan.m ? `<p class="tip">${esc(plan.m)}</p>` : ''}${rows()}${credit}</div>
   <div class="foot"><button class="main" data-a="${open ? 'start' : 'end'}"><span>${open ? (begun ? 'Carry on' : 'Start workout') : 'Finish'}</span></button>${begun && open ? '<div class="row"><button data-a="end">Finish here</button></div>' : ''}</div>`
@@ -204,29 +227,51 @@ function next() {
 
 // ---- what each tap does
 const act = {
-  list: () => to('list'), end: () => to('end'), shut: () => { sheet = ''; overlay() },
+  list: () => to('list'), end: () => { if (st.run) finish(); to('end') }, shut: () => { sheet = ''; overlay() },
   start() {
-    if (!st.start) { st.start = Date.now(); try { tg?.enableClosingConfirmation?.() } catch { /* older app */ } }
+    if (!st.start) { st.start = Date.now(); tap('s'); try { tg?.enableClosingConfirmation?.() } catch { /* older app */ } }
     if (S.closed(X())) return next()
     save(); awake(); to('do')
   },
   set() {
     const x = X(), o = O(), sets = (x.done[x.opt] ??= [])
-    if (editing >= 0) { Object.assign(sets[editing], now); editing = -1; save(); return numbers() }
+    if (editing >= 0) { Object.assign(sets[editing], now); tap('c', st.cur, editing + 1); editing = -1; save(); return numbers() }
+    if (running()) {
+      const run = st.run
+      st.run = run.end ? S.pauseRun(run, Date.now()) : S.goOn(run, Date.now())
+      tap(run.end ? 'p' : 'r', st.cur); buzz.tap(); save(); move(); return press()
+    }
+    if (timed()) {
+      if (st.run) finish()                       // one at a time: the other is logged as far as it came
+      st.run = S.startRun(st.cur, x.opt, now.val, Date.now()); st.rest = 0; x.skip = ''; x.over = false
+      tap('g', st.cur, now.val); buzz.done(); save(); form = ''; player?.compare(null)
+      for (const f of app.querySelectorAll('.forms button')) f.className = f.dataset.form ? '' : 'on'
+      move(); return numbers()
+    }
     if (st.rest > Date.now()) { st.rest = 0; save(); return press() }
+    act.did()
+  },
+  /** One set in, as the wheels say. */
+  did() {
+    const x = X(), o = O(), sets = (x.done[x.opt] ??= [])
     sets.push({ ...now, t: Date.now() }); x.more = false; x.skip = ''; x.over = false
     buzz.done()
     const last = sets.length >= S.wanted(plan, st, st.cur)
     st.restFor = o.r ?? 75
-    st.rest = o.k === 'm' ? 0 : Date.now() + st.restFor * 1000
-    save(); numbers()
-    if (last) { sheet = 'feel'; overlay() }
+    st.rest = o.k === 'm' || warmup(st.cur) ? 0 : Date.now() + st.restFor * 1000
+    save()
+    if (last) return act.enough()
+    numbers()
   },
   more() { X().more = true; sheet = ''; save(); numbers(); overlay() },
-  alt() { const x = X(), n = S.options(plan.e[st.cur]).length; x.opt = x.opt + 1 < n ? x.opt + 1 : 1; swapped() },
+  alt() { const x = X(); x.opt = S.nextOption(plan.e[st.cur], x.opt); swapped() },
   original() { X().opt = 0; swapped() },
-  enough() { sheet = 'feel'; overlay() },
-  later() { X().later = true; save(); next() },
+  stop() { finish(); },
+  enough() {
+    if (warmup(st.cur)) { X().over = true; return next() }     // a warm-up: straight on
+    numbers(); sheet = 'feel'; overlay()
+  },
+  later() { X().later = true; tap('l', st.cur); save(); next() },
   history() { sheet = 'history'; overlay() },
   skip() { sheet = 'skip'; overlay() },
   slow() { slow = !slow; if (player) player.speed = slow ? 0.5 : 1; app.querySelector('.slow').textContent = slow ? '½×' : '1×' },
@@ -238,7 +283,24 @@ const act = {
   },
   copy() { const t = document.querySelector('.sheet textarea'); t.select(); navigator.clipboard?.writeText(t.value).then(() => { document.querySelector('.sheet .main span').textContent = 'Copied' }, () => {}) },
 }
-function swapped() { const x = X(); x.feel = ''; x.over = false; x.skip = ''; x.more = false; st.rest = 0; editing = -1; buzz.tap(); save(); draw() }
+function swapped() { const x = X(); x.feel = ''; x.over = false; x.skip = ''; x.more = false; st.rest = 0; editing = -1; tap('a', st.cur, x.opt); buzz.tap(); save(); draw() }
+
+/** The timer ended, or he stopped it: its minutes go in as a set. */
+function finish() {
+  const run = st.run, got = S.ranFor(run, Date.now()), x = st.ex[run.e], here = view === 'do' && st.cur === run.e
+  st.run = null
+  if (S.leftOf(run, Date.now()) > 0) tap('x', run.e)
+  if (got) {
+    (x.done[run.o] ??= []).push({ kg: null, val: got.val, t: got.t, from: run.from })
+    buzz.done(); x.more = false
+    if (warmup(run.e)) x.over = true
+  }
+  save()
+  if (!here) return view === 'list' ? draw() : undefined
+  move()
+  if (got && S.doneSets(x).length >= S.wanted(plan, st, run.e)) return act.enough()
+  numbers()
+}
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button')
@@ -247,21 +309,22 @@ document.addEventListener('click', (e) => {
   if (d.a) act[d.a]()
   else if (d.go) { st.cur = +d.go; if (!st.start) return act.start(); st.ex[st.cur].later = false; save(); to('do') }
   else if (d.set) { editing = editing === +d.set ? -1 : +d.set; numbers() }
-  else if (d.feel) { Object.assign(X(), { feel: d.feel, over: true, skip: '' }); buzz.tap(); next() }
-  else if (d.why) { Object.assign(X(), { skip: d.why, over: false }); st.rest = 0; buzz.tap(); next() }
+  else if (d.feel) { Object.assign(X(), { feel: d.feel, over: true, skip: '' }); tap('f', st.cur); buzz.tap(); next() }
+  else if (d.why) { Object.assign(X(), { skip: d.why, over: false }); tap('k', st.cur); st.rest = 0; buzz.tap(); next() }
   else if (d.form !== undefined) {
     form = d.form
     for (const f of app.querySelectorAll('.forms button')) f.className = f === b ? (form ? 'on x' : 'on') : ''
     const m = (catalog[wants]?.x ?? []).find(([id]) => id === form)
     player?.compare(m ? { id: m[0], region: m[1] } : null)
+    move()
     const row = b.parentElement, all = [...row.children], edge = row.getBoundingClientRect().left
     const x = (e.clientX || b.getBoundingClientRect().left + b.offsetWidth / 2) - edge
     row.scrollTo({ left: S.follow(all.map((f) => [f.offsetLeft, f.offsetWidth]), all.indexOf(b), x, row.clientWidth, row.scrollLeft), behavior: 'smooth' })
   }
 })
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'x-note') { X().note = e.target.value; save() }
-  if (e.target.id === 'all-note') { st.note = e.target.value; save() }
+  if (e.target.id === 'x-note') { X().note = e.target.value; tap('n', st.cur); save() }
+  if (e.target.id === 'all-note') { st.note = e.target.value; tap('n'); save() }
 })
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('note')) e.target.blur(); if (e.key === 'Escape' && sheet && sheet !== 'feel') act.shut() })
 
@@ -277,6 +340,7 @@ setInterval(() => {
   const resting = st.rest > Date.now()
   if (was && !resting && st.rest) { buzz.done(); st.rest = 0; save() }
   was = resting
+  if (st.run?.end && S.leftOf(st.run, Date.now()) <= 0) return finish()
   if (view === 'do') press()
 }, 250)
 
@@ -295,7 +359,7 @@ async function begin() {
   st = (await saved()) ?? S.fresh(plan)
   if (st.start && !st.sent) try { tg?.enableClosingConfirmation?.() } catch { /* older app */ }
   view = st.sent ? 'end' : st.start && st.ex.some((x) => !S.closed(x)) && !S.closed(X()) ? 'do' : 'list'
-  fetch('data/catalog.json').then((r) => r.json()).then((c) => { catalog = c; if (view === 'do') draw() }).catch(() => {}).then(warm)
+  fetch('data/catalog.json', { cache: 'no-cache' }).then((r) => r.json()).then((c) => { catalog = c; if (view === 'do') draw() }).catch(() => {}).then(warm)
   draw()
 }
 begin()

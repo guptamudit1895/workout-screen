@@ -3,8 +3,9 @@
 //
 // Plan (written by the bot, deflated, base64url, after the # of the link):
 //   {v:1, i:id, d:"YYYY-MM-DD", t:title, w:where, c:coach, e:[exercise]}
-// exercise: {n:name, c:clip, k:"r"|"s"|"m" (reps, seconds, minutes), s:sets,
+// exercise: {n:name, c:clip (1 = named as the exercise), k:"r"|"s"|"m" (reps, seconds, minutes), s:sets,
 //   lo, hi, w:kg (missing = bodyweight, 0 = choose), r:rest seconds,
+//   b:1 a warm-up (before the training, not asked how it felt),
 //   q:cue, p:1 per side, z:setting ("Speed 4.5"), a:[exercise],
 //   u:[weights there are] or a step in kg, up:[n, kg, lo, hi] (the first n
 //   sets go heavier than w), y:why the weight changed, j:how close to the
@@ -12,10 +13,12 @@
 // session: [days since 1970, "e"|"r"|"h"|"f"|"" how it felt, kg or [kg per
 //   set] (0 = none), [reps or seconds or minutes per set]]
 // Result: {v:1, i:id, b:start, f:end, n:note, x:[
-//   {e:index, o:option, k:kind, s:[[kg|null, value]], t:time, f:feel, n:note} |
-//   {e:index, q:reason, n:note}]}
+//   {e:index, o:option, k:kind, s:[[kg|null, value, when]], t:time, f:feel, n:note} |
+//   {e:index, q:reason, n:note}], l:[[when, tap, exercise, option or value]]}
+//   when = seconds after b; taps are in EVENTS
 
 export const MAX_BYTES = 4096                 // what Telegram carries back
+export const EVENTS = { s: 'started', g: 'timer started', p: 'timer paused', r: 'timer went on', x: 'timer stopped', a: 'took option', l: 'put off', f: 'how it felt', k: 'skipped', c: 'set corrected', n: 'note' }
 export const FEELS = ['easy', 'right', 'hard', 'failed']
 export const REASONS = ['Too hard', 'Pain or discomfort', 'Machine busy', 'No time', 'Not feeling it', 'Other']
 
@@ -26,10 +29,31 @@ export async function readPlan(hash) {
   const text = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
   const plan = JSON.parse(text)
   if (plan?.v !== 1 || !plan.i || !Array.isArray(plan.e) || !plan.e.length) return null
+  for (const e of plan.e) for (const o of [e, ...(e.a ?? [])]) if (o.c === 1) o.c = slug(o.n)
   return plan
 }
+/** Every tap that says something, with its time. A note counts once, when it was last touched. */
+export function mark(st, now, tap, e = -1, more) {
+  const log = (st.log ??= [])
+  if (tap === 'n') { const i = log.findIndex((x) => x[1] === 'n' && x[2] === e); if (i >= 0) log.splice(i, 1) }
+  log.push(more === undefined ? [now, tap, e] : [now, tap, e, more])
+  if (log.length > 200) log.shift()
+}
 
-export const fresh = (plan) => ({ v: 1, id: plan.i, start: 0, cur: 0, rest: 0, note: '', sent: 0, at: 0,
+// The timer of an exercise in minutes: {e, o, mins, from, end (0 = paused), left (ms, while paused)}.
+export const startRun = (e, o, mins, now) => ({ e, o, mins, from: now, end: now + mins * 6e4, left: 0 })
+export const leftOf = (run, now) => Math.max(0, run.end ? run.end - now : run.left)
+export const pauseRun = (run, now) => ({ ...run, left: leftOf(run, now), end: 0 })
+export const goOn = (run, now) => ({ ...run, end: now + run.left, left: 0 })
+/** What it comes to: the whole time, or so far (under half a minute is nothing). */
+export function ranFor(run, now) {
+  const left = leftOf(run, now), done = run.mins * 6e4 - left
+  if (left <= 0) return { val: run.mins, t: run.end || now }
+  return done < 3e4 ? null : { val: Math.max(1, Math.round(done / 6e4)), t: now }
+}
+export const slug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+
+export const fresh = (plan) => ({ v: 1, id: plan.i, start: 0, cur: 0, rest: 0, note: '', sent: 0, at: 0, run: null, log: [],
   ex: plan.e.map(() => ({ opt: 0, done: {}, feel: '', note: '', skip: '', over: false, later: false })) })
 
 export const options = (e) => [e, ...(e.a ?? [])]
@@ -38,6 +62,9 @@ export const option = (plan, st, i) => {
   // An alternative takes what it doesn't say from the exercise it replaces.
   return o === e ? e : { s: e.s, r: e.r, k: e.k, lo: e.lo, hi: e.hi, ...o }
 }
+/** The Alternative button: 1, 2, 3 and then the original again. */
+export const nextOption = (e, opt) => (opt + 1) % options(e).length
+export const altLabel = (e, opt) => (opt ? `Alt ${opt}/${options(e).length - 1}` + (nextOption(e, opt) ? '' : ' → original') : 'Alternative')
 export const doneSets = (x, o = x.opt) => x.done[o] ?? []
 export const anySets = (x) => Object.values(x.done).some((s) => s.length)
 /** Sets asked for on the shown option: what was done on another one counts. */
@@ -122,13 +149,14 @@ export function follow(chips, i, x, view, now) {
 
 export function result(plan, st, now) {
   const sec = (ms) => Math.round(ms / 1000)
-  const out = { v: 1, i: plan.i, b: sec(st.start || now), f: sec(now), x: [] }
+  const b = sec(st.start || now), when = (t) => Math.max(0, sec(t) - b)
+  const out = { v: 1, i: plan.i, b, f: sec(now), x: [] }
   if (st.note.trim()) out.n = st.note.trim()
   st.ex.forEach((x, e) => {
     const all = Object.entries(x.done).filter(([, s]) => s.length)
     for (const [o, sets] of all) {
       const opt = options(plan.e[e])[o]
-      const r = { e, o: +o, k: opt.k ?? plan.e[e].k, s: sets.map((s) => [s.kg || null, s.val]), t: sec(sets.at(-1).t) }
+      const r = { e, o: +o, k: opt.k ?? plan.e[e].k, s: sets.map((s) => [s.kg || null, s.val, when(s.t)]), t: sec(sets.at(-1).t) }
       if (+o === x.opt || all.length === 1) {
         if (x.feel) r.f = x.feel
         if (x.note.trim() && !x.skip) r.n = x.note.trim()
@@ -141,13 +169,15 @@ export function result(plan, st, now) {
       out.x.push(r)
     }
   })
+  if (st.log?.length) out.l = st.log.map(([t, ...rest]) => [when(t), ...rest])
   return out
 }
 
 const size = (s) => new TextEncoder().encode(s).length
-/** As text, within what Telegram carries: only the notes are ever cut. */
+/** As text, within what Telegram carries: the taps' times go first (the sets keep theirs), then the notes' ends. */
 export function pack(res) {
   let text = JSON.stringify(res)
+  if (size(text) > MAX_BYTES) { const { l, ...rest } = res; res = rest; text = JSON.stringify(res) }
   for (let max = 100; size(text) > MAX_BYTES && max >= 0; max -= 20) {
     const cut = (r) => (r.n ? { ...r, n: [...r.n].slice(0, max).join('') } : r)
     text = JSON.stringify({ ...cut(res), x: res.x.map(cut) })
