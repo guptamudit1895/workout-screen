@@ -5,7 +5,12 @@
 //   {v:1, i:id, d:"YYYY-MM-DD", t:title, w:where, c:coach, e:[exercise]}
 // exercise: {n:name, c:clip, k:"r"|"s"|"m" (reps, seconds, minutes), s:sets,
 //   lo, hi, w:kg (missing = bodyweight, 0 = choose), r:rest seconds,
-//   q:cue, p:1 per side, l:last time, z:setting ("Speed 4.5"), a:[exercise]}
+//   q:cue, p:1 per side, z:setting ("Speed 4.5"), a:[exercise],
+//   u:[weights there are] or a step in kg, up:[n, kg, lo, hi] (the first n
+//   sets go heavier than w), y:why the weight changed, j:how close to the
+//   next one, h:[session] oldest first}
+// session: [days since 1970, "e"|"r"|"h"|"f"|"" how it felt, kg or [kg per
+//   set] (0 = none), [reps or seconds or minutes per set]]
 // Result: {v:1, i:id, b:start, f:end, n:note, x:[
 //   {e:index, o:option, k:kind, s:[[kg|null, value]], t:time, f:feel, n:note} |
 //   {e:index, q:reason, n:note}]}
@@ -53,13 +58,17 @@ export function nextOpen(st, i) {
 
 /** Where the wheels start: this exercise's last set, else the plan. */
 export function starting(o, sets) {
-  const last = sets.at(-1)
-  if (last) return { kg: last.kg, val: last.val }
+  const last = sets.at(-1), n = sets.length
+  if (o.up && n < o.up[0] && !last) return { kg: o.up[1], val: o.up[2] }
+  if (last && !(o.up && n === o.up[0])) return { kg: last.kg, val: last.val }
   return { kg: o.w ?? null, val: o.k === 'r' ? (o.lo ?? o.hi ?? 10) : (o.lo ?? 30) }
 }
 
-export function kgList(now) {
+/** The weights on the wheel: those there are (a list, or a step). */
+export function kgList(now, u) {
   const s = new Set([now ?? 0])
+  if (Array.isArray(u)) { u.forEach((k) => s.add(k)); return [...s].sort((a, b) => a - b) }
+  if (u > 0) { for (let i = 0; i * u <= 200; i++) s.add(+(i * u).toFixed(2)); return [...s].sort((a, b) => a - b) }
   for (let k = 0; k <= 30; k++) s.add(k)
   for (let k = 0; k <= 200; k += 2.5) s.add(k)
   return [...s].sort((a, b) => a - b)
@@ -77,10 +86,26 @@ export function target(o) {
   const range = o.hi && o.hi !== o.lo ? `${num(o.lo)}–${num(o.hi)}` : num(o.lo ?? o.hi ?? 0)
   const each = o.p ? ' each side' : ''
   const kg = o.w ? ` · ${num(o.w)} kg` : o.w === 0 ? ' · pick a light weight' : ''
+  if (o.up && o.s > o.up[0]) return `${o.up[0]} × ${o.up[2]}–${o.up[3]} · ${num(o.up[1])} kg, then ${o.s - o.up[0]} × ${range} · ${num(o.w)} kg`
+  if (o.up) return `${o.s} × ${o.up[2]}–${o.up[3]}${each} · ${num(o.up[1])} kg`
   if (o.k === 'm') return `${range} min${o.s > 1 ? ` × ${o.s}` : ''}${o.z ? ` · ${o.z}` : ''}`
   return `${o.s ?? 1} × ${range}${o.k === 's' ? ' s' : ''}${each}${kg}${o.z ? ` · ${o.z}` : ''}`
 }
 export const setText = (s, k) => (s.kg ? `${num(s.kg)} kg × ` : '') + num(s.val) + (k === 'm' ? ' min' : k === 's' ? ' s' : s.kg ? '' : ' reps')
+
+const FEEL = { e: 'easy', r: 'right', h: 'hard', f: 'failed' }
+/** One past session in words: "5 kg × 15, 14" and how it felt. */
+export function past([day, f, kg, vals], k) {
+  const unit = k === 'm' ? ' min' : k === 's' ? ' s' : ''
+  const groups = []
+  vals.forEach((v, i) => {
+    const w = Array.isArray(kg) ? kg[i] : kg
+    if (groups.at(-1)?.w === w) groups.at(-1).v.push(num(v)); else groups.push({ w, v: [num(v)] })
+  })
+  const text = groups.map((g) => (g.w ? `${num(g.w)} kg × ` : '') + g.v.join(', ') + unit + (g.w || unit ? '' : ' reps')).join(' · ')
+  const d = new Date(day * 864e5)
+  return { date: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), text, feel: FEEL[f] ?? '' }
+}
 
 export function result(plan, st, now) {
   const sec = (ms) => Math.round(ms / 1000)

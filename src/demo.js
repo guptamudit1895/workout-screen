@@ -1,8 +1,11 @@
 // A made-up session, to look at the page without a coach: open it at #demo.
 export const DEMO = { v: 1, i: 'demo', t: 'Example: upper body', w: 'Floor 1', c: 'your coach', e: [
   { n: 'Exercise bike', c: 'indoor-cycling-spin-bike', k: 'm', s: 1, lo: 8, z: 'easy', q: 'Tall back, easy pace.' },
-  { n: 'Chest press machine', c: 'machine-chest-press', k: 'r', s: 2, lo: 12, hi: 15, w: 15, r: 75, l: '12.5 kg × 15, 14', q: 'Back and head on the pad, feet flat.',
+  { n: 'Chest press machine', c: 'machine-chest-press', k: 'r', s: 2, lo: 12, hi: 15, w: 15, r: 75, u: 2.5, q: 'Back and head on the pad, feet flat.',
     a: [{ n: 'Cable chest press', c: 'cable-chest-press', w: 5, q: 'Stand tall, ribs down.' }, { n: 'Dumbbell bench press', c: 'dumbbell-bench-press', w: 5, q: 'Feet flat, no arch.' }] },
   { n: 'Lat pulldown', c: 'wide-grip-lat-pulldown', k: 'r', s: 2, lo: 12, hi: 15, w: 25, r: 75, q: 'Sit tall, bar to the upper chest.',
     a: [{ n: 'Straight-arm pulldown', c: 'straight-arm-lat-pulldown', w: 10, q: 'Arms long, hips still.' }] },
+  { n: 'Dumbbell bicep curl', c: 'dumbbell-curl', k: 'r', s: 3, lo: 12, hi: 15, w: 5, r: 60, u: [2.5, 5, 7.5, 10, 15], up: [1, 7.5, 8, 10], y: 'Up from 5 kg: easy 3 times in a row', q: 'Elbows still, lower slowly.',
+    h: [[20775, 'h', 5, [10, 8, 8]], [20778, 'h', 5, [10, 10, 9]], [20782, 'r', 5, [12, 11, 10]], [20785, 'r', 5, [12, 12, 11]], [20789, 'r', 5, [13, 12, 12]], [20792, 'e', 5, [14, 13, 13]], [20796, 'e', 5, [15, 14, 13]], [20799, 'e', 5, [15, 15, 14]]],
+    a: [{ n: 'Cable curl', c: 'cable-bar-curl', w: 10, u: 2 }] },
   { n: 'Dead bug', c: 'dead-bug', k: 'r', s: 2, lo: 6, p: 1, r: 45, q: 'Low back gently on the floor.' }] }

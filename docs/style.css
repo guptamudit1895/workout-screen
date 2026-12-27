@@ -36,7 +36,10 @@ h1,h2,p{margin:0}
 .cue{margin-top:4px;color:var(--dim);font-size:15px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 
 /* the sets */
-.sets{display:flex;gap:6px;overflow-x:auto;padding:10px 16px 0;flex:none;scrollbar-width:none}
+.setrow{display:flex;gap:8px;align-items:center;padding:10px 16px 0;flex:none}
+.hist{flex:none;min-height:36px;padding:0 14px;border-radius:10px;background:var(--soft);color:var(--go);font-size:14px;font-weight:600}
+.up{color:var(--good);font-weight:600;font-size:15px;margin-top:2px}
+.sets{display:flex;gap:6px;overflow-x:auto;flex:1;scrollbar-width:none}
 .sets::-webkit-scrollbar{display:none}
 .sets button{flex:none;min-height:36px;padding:0 12px;border-radius:10px;border:1.5px solid var(--line);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--dim)}
 .sets .did{border-color:transparent;background:var(--soft);color:var(--good)}
@@ -74,6 +77,10 @@ h1,h2,p{margin:0}
 .quiet{display:block;width:100%;min-height:44px;margin-top:8px;color:var(--go);font-weight:600}
 .sheet .main,.scroll .main{width:100%;margin-inline:0}
 
+.past li{display:grid;grid-template-columns:62px 1fr auto;gap:10px;align-items:baseline;padding:13px 0;font-variant-numeric:tabular-nums}
+.past .day{color:var(--dim);font-size:15px}.past b{overflow-wrap:anywhere}
+.feel{font-weight:600;font-size:15px}.feel.easy{color:var(--good)}.feel.right{color:var(--go)}.feel.hard{color:var(--warn)}.feel.failed{color:var(--bad)}
+
 /* the list and the end */
 .scroll{flex:1;overflow-y:auto;padding:10px 16px}
 .scroll h1{font-size:29px;line-height:1.1;letter-spacing:-.015em;text-wrap:balance}
@@ -91,4 +98,4 @@ h1,h2,p{margin:0}
 textarea.note{min-height:110px;padding:12px;font-size:13px}
 @media(prefers-reduced-motion:no-preference){.sheet{animation:up .22s cubic-bezier(.2,.8,.2,1)}@keyframes up{from{transform:translateY(40px);opacity:0}}}
 /* a short window: smaller 3D, one-line name and cue, and it scrolls if it must */
-@media(max-height:660px){#app{overflow-y:auto}.stage{min-height:140px}.cue{-webkit-line-clamp:1}.head h1{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.head{padding-top:6px}.sets,.wheels{padding-top:7px}.wheel{height:112px}.wheel::before{inset:34px 6px}.roll{padding:34px 0}.unit{top:34px}.main{min-height:48px;margin-top:8px}.row{padding-top:6px}}
+@media(max-height:660px){#app{overflow-y:auto}.stage{min-height:140px}.cue{-webkit-line-clamp:1}.head h1{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.head{padding-top:6px}.setrow,.wheels{padding-top:7px}.wheel{height:112px}.wheel::before{inset:34px 6px}.roll{padding:34px 0}.unit{top:34px}.main{min-height:48px;margin-top:8px}.row{padding-top:6px}}

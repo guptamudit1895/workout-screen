@@ -91,9 +91,10 @@ function exercise() {
     ${o.c ? `<button class="slow" data-a="slow" aria-label="Speed">${slow ? '½×' : '1×'}</button><div class="forms"><button class="on" data-form="">Correct form</button>${marks.map(([id, , label]) => `<button data-form="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : ''}</div>
   <div class="head">${x.opt ? `<div class="swap">Instead of ${esc(opts[0].n)} · <button data-a="original">Go back</button></div>` : ''}
     <h1>${esc(o.n)}</h1>
-    <p class="goal">${esc(S.target(x.opt ? { ...o, s: S.wanted(plan, st, st.cur) } : o))}${o.l ? ` <span class="last">· last time ${esc(o.l)}</span>` : ''}</p>
+    <p class="goal">${esc(S.target(x.opt ? { ...o, s: S.wanted(plan, st, st.cur) } : o))}${o.h && !o.y ? ` <span class="last">· last time ${esc(S.past(o.h.at(-1), o.k).text)}</span>` : ''}</p>
+    ${o.y ? `<p class="up">${esc(o.y)}</p>` : ''}
     ${o.q && o.c ? `<p class="cue">${esc(o.q)}</p>` : ''}</div>
-  <div class="sets"></div><div class="wheels"></div>
+  <div class="setrow"><div class="sets"></div><button class="hist" data-a="history">History</button></div><div class="wheels"></div>
   <button class="main" data-a="set"><span></span></button>
   <div class="row"><button class="wide" data-a="alt" ${opts.length > 1 ? '' : 'disabled'}>${x.opt && opts.length > 2 ? `Another (${x.opt}/${opts.length - 1})` : 'Alternative'}</button><button data-a="later" id="later">Later</button><button data-a="skip">Skip</button></div>`
   form = ''
@@ -115,7 +116,7 @@ function numbers() {
   now = { kg: from.kg, val: from.val }
   const box = app.querySelector('.wheels')
   box.innerHTML = `${o.w == null ? '' : '<div></div>'}<div></div>`
-  if (o.w != null) wheel(box.firstChild, { values: S.kgList(now.kg).map((v) => ({ value: v, text: S.num(v) })), value: now.kg ?? 0, label: 'Weight', unit: 'kg', onTick: buzz.tick, onChange: (v) => { now.kg = v } })
+  if (o.w != null) wheel(box.firstChild, { values: S.kgList(now.kg, o.u).map((v) => ({ value: v, text: S.num(v) })), value: now.kg ?? 0, label: 'Weight', unit: 'kg', onTick: buzz.tick, onChange: (v) => { now.kg = v } })
   const unit = { r: 'reps', s: 'sec', m: 'min' }[o.k]
   wheel(box.lastChild, { values: S.valList(o.k, now.val).map((v) => ({ value: v, text: S.num(v) })), value: now.val, label: unit, unit, onTick: buzz.tick, onChange: (v) => { now.val = v } })
   press()
@@ -167,6 +168,14 @@ function end() {
   <div class="row"><button data-a="list">Back</button></div></div>`
 }
 
+function past() {
+  const o = O(), h = (o.h ?? []).toReversed()
+  return `<h2>${esc(o.n)}</h2>${o.y || o.j ? `<p class="tip">${esc(o.y || o.j)}</p>` : ''}
+    ${h.length ? `<ul class="list past">${h.map((s) => S.past(s, o.k)).map((s) => `<li><span class="day">${esc(s.date)}</span><b>${esc(s.text)}</b><span class="feel ${s.feel}">${s.feel ? s.feel[0].toUpperCase() + s.feel.slice(1) : ''}</span></li>`).join('')}</ul>`
+      : '<p class="sub">No sessions yet. This will be the first.</p>'}
+    <button class="quiet" data-a="shut">Close</button>`
+}
+
 function overlay() {
   document.querySelector('.veil')?.remove()
   if (!sheet) return
@@ -176,6 +185,7 @@ function overlay() {
       <button class="easy" data-feel="easy">Easy<small>5 or more left in me</small></button><button class="right" data-feel="right">Right<small>3–4 left</small></button>
       <button class="hard" data-feel="hard">Hard<small>1–2 left</small></button><button class="failed" data-feel="failed">Failed<small>couldn’t finish the reps</small></button></div>
       <input class="note" id="x-note" maxlength="140" placeholder="Note (optional)" value="${esc(x.note)}"><div class="row" style="padding-inline:0"><button data-a="more">One more set</button><button data-a="shut">Back</button></div>`
+    : sheet === 'history' ? past()
     : sheet === 'skip' ? `<h2>Skip ${esc(O().n)}?</h2><input class="note" id="x-note" maxlength="140" placeholder="Note (optional), then the reason" style="margin:0 0 10px" value="${esc(x.note)}"><div class="why">${S.REASONS.map((r) => `<button data-why="${r}">${r}</button>`).join('')}</div><button class="quiet" data-a="shut">Don’t skip</button>`
     : `<h2>Copy your results</h2><p>This page isn’t open inside Telegram, so it can’t send them itself. Copy this and paste it in the chat.</p><textarea class="note" readonly>${esc(sheet.slice(5))}</textarea><button class="main" data-a="copy"><span>Copy</span></button><button class="quiet" data-a="shut">Close</button>`}</div>`
   document.body.append(v)
@@ -218,6 +228,7 @@ const act = {
   original() { X().opt = 0; swapped() },
   enough() { sheet = 'feel'; overlay() },
   later() { X().later = true; save(); next() },
+  history() { sheet = 'history'; overlay() },
   skip() { sheet = 'skip'; overlay() },
   slow() { slow = !slow; if (player) player.speed = slow ? 0.5 : 1; app.querySelector('.slow').textContent = slow ? '½×' : '1×' },
   send() {

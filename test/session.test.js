@@ -81,3 +81,25 @@ test('what the target says', () => {
   assert.equal(S.target(plan.e[2]), '2 × 6 each side')
   assert.equal(S.target({ k: 's', s: 2, lo: 15, p: 1 }), '2 × 15 s each side')
 })
+
+test('going up one set at a time: heavier first, then the usual weight', () => {
+  const o = { n: 'Curl', k: 'r', s: 3, lo: 12, hi: 15, w: 5, u: [2.5, 5, 7.5, 10, 15], up: [1, 7.5, 8, 10] }
+  assert.equal(S.target(o), '1 × 8–10 · 7.5 kg, then 2 × 12–15 · 5 kg')
+  assert.deepEqual(S.starting(o, []), { kg: 7.5, val: 8 })
+  assert.deepEqual(S.starting(o, [{ kg: 7.5, val: 9 }]), { kg: 5, val: 12 })
+  assert.deepEqual(S.starting(o, [{ kg: 7.5, val: 9 }, { kg: 5, val: 14 }]), { kg: 5, val: 14 })
+  assert.equal(S.target({ ...o, s: 1 }), '1 × 8–10 · 7.5 kg')
+})
+
+test('the wheel has the weights there are', () => {
+  assert.deepEqual(S.kgList(5, [2.5, 5, 7.5, 10, 15]), [2.5, 5, 7.5, 10, 15])
+  assert.deepEqual(S.kgList(14, 2).slice(0, 4), [0, 2, 4, 6])
+  assert.ok(!S.kgList(14, 2).includes(15)); assert.ok(S.kgList(15, 2).includes(15)); assert.equal(S.kgList(14, 2).at(-1), 200)
+})
+
+test('past sessions in words', () => {
+  assert.deepEqual(S.past([20815, 'e', 5, [15, 14]], 'r'), { date: '28 Dec', text: '5 kg × 15, 14', feel: 'easy' })
+  assert.equal(S.past([20815, 'h', [7.5, 5, 5], [9, 13, 12]], 'r').text, '7.5 kg × 9 · 5 kg × 13, 12')
+  assert.equal(S.past([20815, '', 0, [6, 6]], 'r').text, '6, 6 reps')
+  assert.equal(S.past([20815, 'r', 0, [8]], 'm').text, '8 min')
+})
