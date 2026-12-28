@@ -188,14 +188,34 @@ function numbers() {
   }).join('')
   app.querySelector('.sets .now')?.scrollIntoView({ inline: 'center', block: 'nearest' })
   const from = editing >= 0 ? sets[editing] : S.starting(o, sets)
-  now = { kg: from.kg, val: from.val }
-  const box = app.querySelector('.wheels')
-  if (running()) { box.innerHTML = '<div class="timer" role="timer"><b></b><small></small><div class="track"><i></i></div></div>'; return press() }
+  now = { kg: from.kg, val: from.val, ...(from.v == null ? {} : { v: from.v, g: from.g }) }
+  const box = app.querySelector('.wheels'), run = running()
+  box.className = 'wheels' + (now.v == null ? '' : run ? ' walk' : ' three')
+  if (run) {
+    box.innerHTML = '<div class="timer" role="timer"><b></b><small></small><div class="track"><i></i></div></div>'
+    if (run.p) { [, now.v, now.g] = run.p.at(-1); speedWheels(box, o, () => { clearTimeout(late); late = setTimeout(changed, 900, Date.now()) }) }
+    return press()
+  }
   box.innerHTML = `${o.w == null ? '' : '<div></div>'}<div></div>`
   if (o.w != null) wheel(box.firstChild, { values: S.kgList(now.kg, o.u).map((v) => ({ value: v, text: S.num(v) })), value: now.kg ?? 0, label: 'Weight', unit: 'kg', onTick: buzz.tick, onChange: (v) => { now.kg = v } })
   const unit = { r: 'reps', s: 'sec', m: 'min' }[o.k]
   wheel(box.lastChild, { values: S.valList(o.k, now.val).map((v) => ({ value: v, text: S.num(v) })), value: now.val, label: unit, unit, onTick: buzz.tick, onChange: (v) => { now.val = v; if (o.k === 'm') press() } })
+  if (now.v != null) speedWheels(box, o, press)
   press()
+}
+
+/** The treadmill's two: km/h, and the incline (0 alone until the coach's plan opens it; not shown while walking then). */
+function speedWheels(box, o, after) {
+  const one = (values, value, label, unit, onChange) => { const el = document.createElement('div'); box.append(el); wheel(el, { values: values.map((v) => ({ value: v, text: S.num(v) })), value, label, unit, onTick: buzz.tick, onChange }) }
+  one(S.speedList(now.v, o.vx), now.v, 'Speed', 'km/h', (v) => { now.v = v; after() })
+  if (o.gx || !running()) one(S.inclineList(now.g, o.gx), now.g, o.gx ? 'Incline' : 'Incline, stays 0 for now', 'incline', (v) => { now.g = v; after() })
+}
+let late = 0
+/** A speed set while walking, once the wheel is still: from then on. */
+function changed(at = Date.now()) {
+  clearTimeout(late); late = 0
+  if (!running()?.p) return
+  st.run = S.changeRun(st.run, at, now.v, now.g); save()
 }
 
 function press() {
@@ -221,7 +241,7 @@ function press() {
   b.classList.toggle('resting', resting)
   if (resting) b.style.setProperty('--left', Math.min(1, left / (st.restFor || 75)))
   b.firstChild.textContent = editing >= 0 ? `Save set ${editing + 1}` : resting ? `Rest ${clock(Math.ceil(left))} · tap when ready`
-    : timed() ? `Start ${S.num(now.val)} min` : `Set ${n} done`
+    : timed() ? `Start ${S.num(now.val)} min${now.v ? ` at ${S.num(now.v)} km/h` : ''}` : `Set ${n} done`
   // With a set in, the exercise can be ended here, short of the plan or past it.
   l.textContent = sets.length ? 'Finish it' : 'Later'
   l.dataset.a = sets.length ? 'enough' : 'later'
@@ -270,7 +290,7 @@ function wipe() {
 function past() {
   const o = O(), h = (o.h ?? []).toReversed()
   return `<h2>${esc(o.n)}</h2>${o.y || o.j ? `<p class="tip">${esc(o.y || o.j)}</p>` : ''}
-    ${h.length ? `<ul class="list past">${h.map((s) => S.past(s, o.k)).map((s) => `<li><span class="day">${esc(s.date)}</span><b>${esc(s.text)}</b><span class="feel ${s.feel}">${s.feel ? s.feel[0].toUpperCase() + s.feel.slice(1) : ''}</span></li>`).join('')}</ul>`
+    ${h.length ? `<ul class="list past">${h.map((s) => S.past(s, o.k)).map((s) => `<li><span class="day">${esc(s.date)}</span><b>${esc(s.text)}${s.more ? `<small>${esc(s.more)}</small>` : ''}</b><span class="feel ${s.feel}">${s.feel ? s.feel[0].toUpperCase() + s.feel.slice(1) : ''}</span></li>`).join('')}</ul>`
       : '<p class="sub">No sessions yet. This will be the first.</p>'}
     <button class="quiet" data-a="shut">Close</button>`
 }
@@ -313,15 +333,16 @@ const act = {
   },
   set() {
     const x = X(), o = O(), sets = (x.done[x.opt] ??= [])
-    if (editing >= 0) { Object.assign(sets[editing], now); tap('c', st.cur, editing + 1); editing = -1; save(); return numbers() }
+    if (editing >= 0) { const s = sets[editing]; if (s.v !== now.v || s.val !== now.val || s.g !== now.g) delete s.p; Object.assign(s, now); tap('c', st.cur, editing + 1); editing = -1; save(); return numbers() }
     if (running()) {
+      if (late) changed()
       const run = st.run
       st.run = run.end ? S.pauseRun(run, Date.now()) : S.goOn(run, Date.now())
       tap(run.end ? 'p' : 'r', st.cur); buzz.tap(); save(); move(); return press()
     }
     if (timed()) {
       if (st.run) finish()                       // one at a time: the other is logged as far as it came
-      st.run = S.startRun(st.cur, x.opt, now.val, Date.now()); st.rest = 0; x.skip = ''; x.over = false
+      st.run = S.startRun(st.cur, x.opt, now.val, Date.now(), now.v, now.g); st.rest = 0; x.skip = ''; x.over = false
       tap('g', st.cur, now.val); buzz.done(); save(); form = ''; player?.compare(null)
       for (const f of app.querySelectorAll('.forms button')) f.className = f.dataset.form ? '' : 'on'
       move(); return numbers()
@@ -381,11 +402,12 @@ function swapped() { const x = X(); x.feel = ''; x.over = false; x.skip = ''; x.
 
 /** The timer ended, or he stopped it: its minutes go in as a set. */
 function finish() {
+  if (late) changed()
   const run = st.run, got = S.ranFor(run, Date.now()), x = st.ex[run.e], here = view === 'do' && st.cur === run.e
   st.run = null
   if (S.leftOf(run, Date.now()) > 0) tap('x', run.e)
   if (got) {
-    (x.done[run.o] ??= []).push({ kg: null, val: got.val, t: got.t, from: run.from })
+    (x.done[run.o] ??= []).push({ kg: null, ...got, from: run.from })
     buzz.done(); x.more = false
     if (warmup(run.e)) x.over = true
   }

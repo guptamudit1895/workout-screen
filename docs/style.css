@@ -55,6 +55,16 @@ h1,h2,p{margin:0}
 .roll .on{font-size:24px;font-weight:700;color:var(--ink)}
 .unit{position:absolute;top:26px;line-height:33px;right:14px;color:var(--dim);font-size:14px;pointer-events:none}
 
+/* the treadmill: three wheels; while walking the timer and the speed */
+.three .unit,.walk .unit{right:9px;font-size:12px}
+.three .roll div,.walk .roll div{padding-right:30px}
+.three .wheel:last-child .roll div{padding-right:44px}
+.walk .timer{flex:1.7;grid-template-columns:1fr;padding-top:7px}
+.walk .timer small{text-align:left;font-size:13px;line-height:16px}
+.walk .timer b{font-size:27px;line-height:30px}
+.walk .track{height:12px}
+.past small{display:block;color:var(--dim);font-weight:400;font-size:13px}
+
 /* the timer */
 .timer{flex:1;height:84px;border-radius:13px;background:var(--soft);padding:9px 14px 0;display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:10px;font-variant-numeric:tabular-nums}
 .timer b{font-size:32px;line-height:38px;letter-spacing:-.01em}

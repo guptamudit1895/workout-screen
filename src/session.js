@@ -9,11 +9,13 @@
 //   q:cue, p:1 per side, z:setting ("Speed 4.5"), a:[exercise],
 //   u:[weights there are] or a step in kg, up:[n, kg, lo, hi] (the first n
 //   sets go heavier than w), y:why the weight changed, j:how close to the
-//   next one, h:[session] oldest first}
+//   next one, h:[session] oldest first,
+//   and on a treadmill: v:km/h, g:incline, vx:the fastest on the wheel, gx:the steepest (missing = stays 0)}
 // session: [days since 1970, "e"|"r"|"h"|"f"|"" how it felt, kg or [kg per
-//   set] (0 = none), [reps or seconds or minutes per set]]
+//   set] (0 = none), [reps or seconds or minutes per set], treadmill: [[km/h, incline] per set], average heart rate]
 // Result: {v:1, i:id, b:start, f:end, n:note, x:[
-//   {e:index, o:option, k:kind, s:[[kg|null, value, when]], t:time, f:feel, n:note} |
+//   {e:index, o:option, k:kind, s:[[kg|null, value, when]], t:time, f:feel, n:note} |   treadmill sets go on:
+//      km/h, incline, and if they changed on the way [[seconds, km/h, incline]]
 //   {e:index, q:reason, n:note}], l:[[when, tap, exercise, option or value]]}
 //   when = seconds after b; taps are in EVENTS
 
@@ -67,15 +69,33 @@ export function mark(st, now, tap, e = -1, more) {
 }
 
 // The timer of an exercise in minutes: {e, o, mins, from, end (0 = paused), left (ms, while paused)}.
-export const startRun = (e, o, mins, now) => ({ e, o, mins, from: now, end: now + mins * 6e4, left: 0 })
+// On a treadmill also p: [[ms into it, km/h, incline]], one for each speed he set on the way.
+export const startRun = (e, o, mins, now, v, g) => ({ e, o, mins, from: now, end: now + mins * 6e4, left: 0, ...(v == null ? {} : { p: [[0, v, g ?? 0]] }) })
+const SHORT = 8e3                             // a speed held for less was only on the way to the next
+export function changeRun(run, now, v, g = 0) {
+  const at = run.mins * 6e4 - leftOf(run, now), p = run.p.slice()
+  if (at - p.at(-1)[0] < SHORT) p.push([p.pop()[0], v, g]); else p.push([at, v, g])
+  const same = (a, b) => a && a[1] === b[1] && a[2] === b[2]
+  if (same(p.at(-2), p.at(-1))) p.pop()
+  return { ...run, p }
+}
+/** Its speeds: the one held longest, and every part if there was more than one. */
+function speeds(run, ms) {
+  if (!run.p) return {}
+  const p = run.p.filter(([at], i) => i === 0 || at < ms).map(([at, v, g], i, all) => [Math.round(((all[i + 1]?.[0] ?? ms) - at) / 1000), v, g])
+  const sum = {}
+  for (const [s, v, g] of p) sum[`${v} ${g}`] = (sum[`${v} ${g}`] ?? 0) + s
+  const [v, g] = Object.keys(sum).sort((a, b) => sum[b] - sum[a])[0].split(' ').map(Number)
+  return { v, g, ...(p.length > 1 ? { p } : {}) }
+}
 export const leftOf = (run, now) => Math.max(0, run.end ? run.end - now : run.left)
 export const pauseRun = (run, now) => ({ ...run, left: leftOf(run, now), end: 0 })
 export const goOn = (run, now) => ({ ...run, end: now + run.left, left: 0 })
 /** What it comes to: the whole time, or so far (under half a minute is nothing). */
 export function ranFor(run, now) {
   const left = leftOf(run, now), done = run.mins * 6e4 - left
-  if (left <= 0) return { val: run.mins, t: run.end || now }
-  return done < 3e4 ? null : { val: Math.max(1, Math.round(done / 6e4)), t: now }
+  if (left <= 0) return { val: run.mins, t: run.end || now, ...speeds(run, done) }
+  return done < 3e4 ? null : { val: Math.max(1, Math.round(done / 6e4)), t: now, ...speeds(run, done) }
 }
 export const slug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
@@ -86,7 +106,13 @@ export const options = (e) => [e, ...(e.a ?? [])]
 export const option = (plan, st, i) => {
   const e = plan.e[i], o = options(e)[st.ex[i].opt]
   // An alternative takes what it doesn't say from the exercise it replaces.
-  return o === e ? e : { s: e.s, r: e.r, k: e.k, lo: e.lo, hi: e.hi, ...o }
+  return tread(o === e ? e : { s: e.s, r: e.r, k: e.k, lo: e.lo, hi: e.hi, ...o })
+}
+/** A treadmill has a speed, also in a plan that only says it in words ("incline 0, speed 4.5-5"). */
+export function tread(o) {
+  if (o.k !== 'm' || o.v != null || !/^treadmill/i.test(o.n)) return o
+  const { z, ...rest } = o
+  return { ...rest, v: +(/speed\D{0,4}(\d+(?:\.\d+)?)/i.exec(z ?? '')?.[1] ?? 4.5), g: 0, ...(z && !/speed|incline/i.test(z) ? { z } : {}) }
 }
 /** The Alternative button: 1, 2, 3 and then the original again. */
 export const nextOption = (e, opt) => (opt + 1) % options(e).length
@@ -113,6 +139,7 @@ export function nextOpen(st, i) {
 export function starting(o, sets) {
   const last = sets.at(-1), n = sets.length
   if (o.up && n < o.up[0] && !last) return { kg: o.up[1], val: o.up[2] }
+  if (o.v != null) return { kg: null, val: last?.val ?? o.lo ?? 10, v: last?.v ?? o.v, g: last?.g ?? o.g ?? 0 }
   if (last && !(o.up && n === o.up[0])) return { kg: last.kg, val: last.val }
   return { kg: o.w ?? null, val: o.k === 'r' ? (o.lo ?? o.hi ?? 10) : (o.lo ?? 30) }
 }
@@ -134,6 +161,9 @@ export function valList(kind, now) {
   return [...s].sort((a, b) => a - b)
 }
 
+export const speedList = (now, top = 7) => [...new Set([now, ...Array.from({ length: Math.round(top * 10) - 9 }, (_, i) => (i + 10) / 10)])].sort((a, b) => a - b)
+export const inclineList = (now, top = 0) => [...new Set([now, ...Array.from({ length: top * 2 + 1 }, (_, i) => i / 2)])].sort((a, b) => a - b)
+
 export const num = (x) => String(+(+x).toFixed(2))
 export function target(o) {
   const range = o.hi && o.hi !== o.lo ? `${num(o.lo)}–${num(o.hi)}` : num(o.lo ?? o.hi ?? 0)
@@ -141,14 +171,23 @@ export function target(o) {
   const kg = o.w ? ` · ${num(o.w)} kg` : o.w === 0 ? ' · pick a light weight' : ''
   if (o.up && o.s > o.up[0]) return `${o.up[0]} × ${o.up[2]}–${o.up[3]} · ${num(o.up[1])} kg, then ${o.s - o.up[0]} × ${range} · ${num(o.w)} kg`
   if (o.up) return `${o.s} × ${o.up[2]}–${o.up[3]}${each} · ${num(o.up[1])} kg`
+  if (o.v != null) return `${range} min${o.s > 1 ? ` × ${o.s}` : ''} at ${num(o.v)} km/h · incline ${num(o.g ?? 0)}${o.z ? ` · ${o.z}` : ''}`
   if (o.k === 'm') return `${range} min${o.s > 1 ? ` × ${o.s}` : ''}${o.z ? ` · ${o.z}` : ''}`
   return `${o.s ?? 1} × ${range}${o.k === 's' ? ' s' : ''}${each}${kg}${o.z ? ` · ${o.z}` : ''}`
 }
-export const setText = (s, k) => (s.kg ? `${num(s.kg)} kg × ` : '') + num(s.val) + (k === 'm' ? ' min' : k === 's' ? ' s' : s.kg ? '' : ' reps')
+const pace = (v, g) => (v ? ` at ${v} km/h${g ? `, incline ${num(g)}` : ''}` : '')
+const paceOf = (s) => {
+  const vs = (s.p ?? [[0, s.v]]).map((p) => p[1]), lo = Math.min(...vs), hi = Math.max(...vs)
+  return pace(s.v && (lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`), s.g)
+}
+export const setText = (s, k) => (s.v ? `${num(s.val)} min${paceOf(s)}` : setWords(s, k))
+const setWords = (s, k) => (s.kg ? `${num(s.kg)} kg × ` : '') + num(s.val) + (k === 'm' ? ' min' : k === 's' ? ' s' : s.kg ? '' : ' reps')
 
 const FEEL = { e: 'easy', r: 'right', h: 'hard', f: 'failed' }
 /** One past session in words: "5 kg × 15, 14" and how it felt. */
-export function past([day, f, kg, vals], k) {
+export function past([day, f, kg, vals, sp, bpm], k) {
+  const date = new Date(day * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  if (sp) return { date, text: vals.map((v, i) => `${num(v)} min${pace(sp[i]?.[0] && num(sp[i][0]), sp[i]?.[1])}`).join(' · '), more: bpm ? `average ${bpm} bpm` : '', feel: FEEL[f] ?? '' }
   const unit = k === 'm' ? ' min' : k === 's' ? ' s' : ''
   const groups = []
   vals.forEach((v, i) => {
@@ -156,8 +195,7 @@ export function past([day, f, kg, vals], k) {
     if (groups.at(-1)?.w === w) groups.at(-1).v.push(num(v)); else groups.push({ w, v: [num(v)] })
   })
   const text = groups.map((g) => (g.w ? `${num(g.w)} kg × ` : '') + g.v.join(', ') + unit + (g.w || unit ? '' : ' reps')).join(' · ')
-  const d = new Date(day * 864e5)
-  return { date: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), text, feel: FEEL[f] ?? '' }
+  return { date, text, feel: FEEL[f] ?? '' }
 }
 
 /** Where to scroll a row of buttons after a tap at x (from the row's left):
@@ -182,7 +220,7 @@ export function result(plan, st, now) {
     const all = Object.entries(x.done).filter(([, s]) => s.length)
     for (const [o, sets] of all) {
       const opt = options(plan.e[e])[o]
-      const r = { e, o: +o, k: opt.k ?? plan.e[e].k, s: sets.map((s) => [s.kg || null, s.val, when(s.t)]), t: sec(sets.at(-1).t) }
+      const r = { e, o: +o, k: opt.k ?? plan.e[e].k, s: sets.map((s) => [s.kg || null, s.val, when(s.t), ...(s.v ? [s.v, s.g ?? 0, ...(s.p ? [s.p] : [])] : [])]), t: sec(sets.at(-1).t) }
       if (+o === x.opt || all.length === 1) {
         if (x.feel) r.f = x.feel
         if (x.note.trim() && !x.skip) r.n = x.note.trim()

@@ -187,3 +187,26 @@ test('days are the phone\'s own days', () => {
   assert.equal(S.dayKey(new Date(2027, 0, 5, 0, 5)), '2027-01-05')
   assert.equal(S.dayKey(S.dayDate('2027-03-01')), '2027-03-01')
 })
+
+test('the treadmill: speed and incline in the plan, on the wheels, in the set and in the result', () => {
+  const p = { ...plan, e: [{ n: 'Treadmill walk', k: 'm', s: 1, lo: 10, v: 4.5, g: 0, vx: 7 }, { n: 'Treadmill walk', k: 'm', s: 1, lo: 10, z: 'incline 0, speed 4.5-5' }, { n: 'Bike', k: 'm', s: 1, lo: 8, z: 'easy' }] }
+  const st = S.fresh(p); st.start = 1e12
+  assert.equal(S.target(S.option(p, st, 0)), '10 min at 4.5 km/h · incline 0')
+  assert.equal(S.target(S.option(p, st, 1)), '10 min at 4.5 km/h · incline 0')      // an older plan: only in words
+  assert.equal(S.target(S.option(p, st, 2)), '8 min · easy'); assert.equal(S.starting(S.option(p, st, 2), []).v, undefined)
+  assert.deepEqual(S.starting(S.option(p, st, 0), []), { kg: null, val: 10, v: 4.5, g: 0 })
+  assert.deepEqual([S.speedList(4.5).at(0), S.speedList(4.5).at(-1), S.speedList(4.5).length, S.speedList(8.2).at(-1)], [1, 7, 61, 8.2])
+  assert.deepEqual(S.inclineList(0), [0]); assert.deepEqual(S.inclineList(0, 2), [0, .5, 1, 1.5, 2])
+  let run = S.startRun(0, 0, 10, 1e12, 4.5, 0)
+  assert.deepEqual(S.ranFor(run, 1e12 + 6e5), { val: 10, t: 1e12 + 6e5, v: 4.5, g: 0 })
+  run = S.changeRun(run, 1e12 + 240e3, 4.8); run = S.changeRun(run, 1e12 + 243e3, 5)     // on the way to 5
+  run = S.pauseRun(run, 1e12 + 300e3); run = S.goOn(run, 1e12 + 400e3)
+  const got = S.ranFor(run, 1e12 + 7e5)
+  assert.deepEqual(got, { val: 10, t: 1e12 + 7e5, v: 5, g: 0, p: [[240, 4.5, 0], [360, 5, 0]] })
+  assert.equal(S.setText(got, 'm'), '10 min at 4.5–5 km/h')
+  assert.deepEqual(S.changeRun(S.changeRun(run, 1e12 + 5e5, 6), 1e12 + 502e3, 5).p, run.p)     // up and straight back
+  st.ex[0].done[0] = [got]; st.ex[1].done[0] = [{ kg: null, val: 10, t: 1e12 + 5e3, v: 4.5, g: 0 }]
+  const r = S.result(p, st, 1e12 + 8e5)
+  assert.deepEqual(r.x[0].s, [[null, 10, 700, 5, 0, [[240, 4.5, 0], [360, 5, 0]]]]); assert.deepEqual(r.x[1].s, [[null, 10, 5, 4.5, 0]])
+  assert.deepEqual({ ...S.past([20785, 'e', 0, [13], [[5, 8]], 111], 'm'), date: 0 }, { date: 0, text: '13 min at 5 km/h, incline 8', more: 'average 111 bpm', feel: 'easy' })
+})
