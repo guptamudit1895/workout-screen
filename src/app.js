@@ -139,8 +139,8 @@ async function show(clip) {
     if (box) box.textContent = 'The animation didn’t load. The numbers below work without it.'
   }
 }
-/** An exercise by the clock stands still until its timer runs. */
-function move() { if (view === 'do' && timed() && !running()?.end && !form) player?.pause(); else player?.play() }
+/** The figure moves and turns on every exercise, also before a timer is started or while it is paused. */
+function move() { if (view === 'do') player?.play() }
 async function warm() {
   try {
     const p = await getPlayer()
@@ -247,7 +247,7 @@ function list() {
   app.innerHTML = `<div class="scroll">${days()}<h1>${esc(plan.t)}</h1><p class="sub">${esc([plan.w, `${before ? 'warm-up + ' : ''}${real} exercise${real === 1 ? '' : 's'}`, on ? elapsed() : ''].filter(Boolean).join(' · '))}</p>
     ${plan.d && plan.d !== d && !on ? '<p class="tip">This plan is for another day. You can still do it: it’s logged on the day you do it.</p>' : ''}
     ${news()}${plan.m ? `<p class="tip">${esc(plan.m)}</p>` : ''}${rows()}${credit}</div>
-  <div class="foot"><button class="main" data-a="${open ? 'start' : 'end'}"><span>${open ? (on ? 'Carry on' : 'Start workout') : 'Finish'}</span></button>${on && open ? '<div class="row"><button data-a="end">Finish here</button></div>' : ''}</div>`
+  <div class="foot"><button class="main" data-a="${open ? 'start' : 'end'}"><span>${open ? (on ? 'Carry on' : 'Start workout') : 'Finish'}</span></button>${on ? `<div class="row">${open ? '<button data-a="end">Finish here</button>' : ''}<button data-a="reset">${RESET()}</button></div>` : ''}</div>`
 }
 
 function end() {
@@ -256,7 +256,15 @@ function end() {
   app.innerHTML = `<div class="scroll">${days()}<h1>${st.sent ? (week ? 'Copied' : `Sent to ${who}`) : open ? 'Finish here?' : 'All done'}</h1><p class="sub">${sets} set${sets === 1 ? '' : 's'} in ${elapsed()}${open ? ` · ${open} not done` : ''}</p>${rows()}
     ${week && st.sent ? `<p class="tip">Paste it in ${who}’s chat, if you haven’t yet. It waits there for up to a day if ${who} is offline.</p>` : ''}<input class="note" id="all-note" maxlength="200" placeholder="Anything ${who} should know? (optional)" value="${esc(st.note)}"></div>
   <div class="foot"><button class="main" data-a="send" ${sets || st.ex.some((x) => x.skip) ? '' : 'disabled'}><span>${week ? (st.sent ? 'Copy again' : 'Copy my results') : st.sent ? 'Send again' : `Send to ${who}`}</span></button>
-  <div class="row"><button data-a="list">Back</button></div></div>`
+  <div class="row"><button data-a="list">Back</button>${st.start ? `<button data-a="reset">${RESET()}</button>` : ''}</div></div>`
+}
+
+const RESET = () => (week ? 'Reset this day' : 'Reset workout')
+function wipe() {
+  const who = esc(plan.c || 'your coach'), sets = st.ex.reduce((n, x) => n + Object.values(x.done).reduce((m, s) => m + s.length, 0), 0)
+  return `<h2>${week ? `Reset ${esc(day === S.dayKey(new Date()) ? 'today' : named(day))}?` : 'Reset this workout?'}</h2>
+    <p>This clears ${sets ? `the ${sets} set${sets === 1 ? '' : 's'} and everything else` : 'everything'} you entered here and starts it fresh. It can’t be undone.${st.sent ? ` If ${who} already has these results, they stay logged there: tell ${who} if it was only a try.` : ''}</p>
+    <button class="main wipe" data-a="wipe"><span>${RESET()}</span></button><button class="quiet" data-a="shut">Keep it</button>`
 }
 
 function past() {
@@ -277,6 +285,7 @@ function overlay() {
       <button class="hard" data-feel="hard">Hard<small>1–2 left</small></button><button class="failed" data-feel="failed">Failed<small>couldn’t finish the reps</small></button></div>
       <input class="note" id="x-note" maxlength="140" placeholder="Note (optional)" value="${esc(x.note)}"><div class="row" style="padding-inline:0"><button data-a="more">One more set</button><button data-a="shut">Back</button></div>`
     : sheet === 'history' ? past()
+    : sheet === 'reset' ? wipe()
     : sheet === 'skip' ? `<h2>Skip ${esc(O().n)}?</h2><input class="note" id="x-note" maxlength="140" placeholder="Note (optional), then the reason" style="margin:0 0 10px" value="${esc(x.note)}"><div class="why">${S.REASONS.map((r) => `<button data-why="${r}">${r}</button>`).join('')}</div><button class="quiet" data-a="shut">Don’t skip</button>`
     : `<h2>${copied ? 'Copied' : 'Copy your results'}</h2><p>${week ? '' : 'This page isn’t open inside Telegram, so it can’t send them itself. '}${copied ? 'Now paste it' : 'Copy this and paste it'} in ${esc(plan.c || 'your coach')}’s chat, all of it, as one message.</p><textarea class="note" readonly>${esc(sheet.slice(5))}</textarea><button class="main" data-a="copy"><span>${copied ? 'Copy again' : 'Copy'}</span></button><button class="quiet" data-a="shut">Close</button>`}</div>`
   document.body.append(v)
@@ -357,6 +366,16 @@ const act = {
     copied = true; st.sent = Date.now(); buzz.done(); save(); draw()
   },
   reload() { got = 0; again(true) },
+  reset() { sheet = 'reset'; overlay() },
+  /** The day as if never opened: an empty one is saved over it, also in Telegram's own copy. */
+  wipe() {
+    st = S.fresh(plan); save(); buzz.done()
+    try { lock?.release() } catch { /* let go already */ }
+    lock = null
+    if (!week) { try { tg?.disableClosingConfirmation?.() } catch { /* older app */ } return to('list') }
+    try { localStorage.removeItem('d-' + day) } catch { /* private mode */ }
+    openDay(day < S.dayKey(new Date()) ? today() : day).then(() => again(true))   // with the coach's latest plan for it
+  },
 }
 function swapped() { const x = X(); x.feel = ''; x.over = false; x.skip = ''; x.more = false; st.rest = 0; editing = -1; tap('a', st.cur, x.opt); buzz.tap(); save(); draw() }
 

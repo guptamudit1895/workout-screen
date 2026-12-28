@@ -112,6 +112,7 @@ h1,h2,p{margin:0}
 .days button{flex:none;min-height:38px;padding:0 13px;border-radius:11px;background:var(--soft);font-size:14px;font-weight:600}
 .days .off{color:var(--dim);font-weight:400}
 .days .on{background:var(--main);color:var(--on-main);font-weight:600}
+.main.wipe{background:#c62828;color:#fff}
 .foot{flex:none;padding-bottom:2px}
 .credit{color:var(--dim);font-size:13px;margin-top:18px}.credit a{color:inherit}
 textarea.note{min-height:110px;padding:12px;font-size:13px}
