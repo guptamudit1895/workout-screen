@@ -17,10 +17,11 @@
 //   {e:index, o:option, k:kind, s:[[kg|null, value, when]], t:time, f:feel, n:note} |   treadmill sets go on:
 //      km/h, incline, and if they changed on the way [[seconds, km/h, incline]]
 //   {e:index, q:reason, n:note}], l:[[when, tap, exercise, option or value]]}
+//   n of the whole = his notes on the day, one a line: "12:20 PM text"
 //   when = seconds after b; taps are in EVENTS
 
 export const MAX_BYTES = 4096                 // what Telegram carries back
-export const EVENTS = { s: 'started', g: 'timer started', p: 'timer paused', r: 'timer went on', x: 'timer stopped', a: 'took option', l: 'put off', f: 'how it felt', k: 'skipped', c: 'set corrected', n: 'note' }
+export const EVENTS = { s: 'started', g: 'timer started', p: 'timer paused', r: 'timer went on', x: 'timer stopped', z: 'timer left on', a: 'took option', l: 'put off', f: 'how it felt', k: 'skipped', c: 'set corrected', n: 'note' }
 export const FEELS = ['easy', 'right', 'hard', 'failed']
 export const REASONS = ['Too hard', 'Pain or discomfort', 'Machine busy', 'No time', 'Not feeling it', 'Other']
 
@@ -69,11 +70,12 @@ export function mark(st, now, tap, e = -1, more) {
 }
 
 // The timer of an exercise in minutes: {e, o, mins, from, end (0 = paused), left (ms, while paused)}.
+// It goes on past its minutes until he stops it: `end` is then in the past, `left` below 0.
 // On a treadmill also p: [[ms into it, km/h, incline]], one for each speed he set on the way.
 export const startRun = (e, o, mins, now, v, g) => ({ e, o, mins, from: now, end: now + mins * 6e4, left: 0, ...(v == null ? {} : { p: [[0, v, g ?? 0]] }) })
 const SHORT = 8e3                             // a speed held for less was only on the way to the next
 export function changeRun(run, now, v, g = 0) {
-  const at = run.mins * 6e4 - leftOf(run, now), p = run.p.slice()
+  const at = ranMs(run, now), p = run.p.slice()
   if (at - p.at(-1)[0] < SHORT) p.push([p.pop()[0], v, g]); else p.push([at, v, g])
   const same = (a, b) => a && a[1] === b[1] && a[2] === b[2]
   if (same(p.at(-2), p.at(-1))) p.pop()
@@ -88,18 +90,45 @@ function speeds(run, ms) {
   const [v, g] = Object.keys(sum).sort((a, b) => sum[b] - sum[a])[0].split(' ').map(Number)
   return { v, g, ...(p.length > 1 ? { p } : {}) }
 }
-export const leftOf = (run, now) => Math.max(0, run.end ? run.end - now : run.left)
-export const pauseRun = (run, now) => ({ ...run, left: leftOf(run, now), end: 0 })
+const ahead = (run, now) => (run.end ? run.end - now : run.left)
+export const leftOf = (run, now) => Math.max(0, ahead(run, now))
+export const ranMs = (run, now) => run.mins * 6e4 - ahead(run, now)
+export const pauseRun = (run, now) => ({ ...run, left: ahead(run, now), end: 0 })
 export const goOn = (run, now) => ({ ...run, end: now + run.left, left: 0 })
-/** What it comes to: the whole time, or so far (under half a minute is nothing). */
+/** Still running an hour past its minutes: he forgot it. */
+export const FORGOT = 60 * 6e4
+export const forgotten = (run, now) => Boolean(run.end) && now - run.end > FORGOT
+/** What it comes to: the time so far, past the plan too (under half a minute is nothing).
+ *  A forgotten one counts the planned minutes, and says so (left: 1). */
 export function ranFor(run, now) {
-  const left = leftOf(run, now), done = run.mins * 6e4 - left
-  if (left <= 0) return { val: run.mins, t: run.end || now, ...speeds(run, done) }
+  if (forgotten(run, now)) return { val: run.mins, t: run.end, ...speeds(run, run.mins * 6e4), left: 1 }
+  const done = ranMs(run, now)
   return done < 3e4 ? null : { val: Math.max(1, Math.round(done / 6e4)), t: now, ...speeds(run, done) }
 }
+
+// ---- notes on the whole day: [[when, text]]
+export const NOTE_MAX = 400
+export const hour = (ms) => { const d = new Date(ms), h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
+export function addNote(st, text, now) {
+  const said = String(text ?? '').trim().slice(0, NOTE_MAX)
+  if (said) (st.notes ??= []).push([now, said])
+  return Boolean(said)
+}
+/** What an older page saved here: its one note becomes the first of the notes. */
+export function opened(st) {
+  st.notes ??= []; st.draft ??= ''
+  if (st.note?.trim()) st.notes.push([st.at || Date.now(), st.note.trim()])
+  st.note = ''
+  return st
+}
+/** All he wrote on the day, a line each with its time. */
+export const dayNote = (st) => [...(st.notes ?? []).map(([t, s]) => `${hour(t)} ${s.replace(/\s+/g, ' ')}`)].join('\n')
+/** Anything done or written here: then the day keeps its plan. */
+export const used = (st) => Boolean(st?.run || st?.notes?.length || st?.draft?.trim() || st?.ex?.some((x) => x.skip || anySets(x)))
+
 export const slug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
-export const fresh = (plan) => ({ v: 1, id: plan.i, start: 0, cur: 0, rest: 0, note: '', sent: 0, at: 0, run: null, log: [],
+export const fresh = (plan) => ({ v: 1, id: plan.i, start: 0, cur: 0, rest: 0, note: '', notes: [], draft: '', sent: 0, at: 0, run: null, log: [],
   ex: plan.e.map(() => ({ opt: 0, done: {}, feel: '', note: '', skip: '', over: false, later: false })) })
 
 export const options = (e) => [e, ...(e.a ?? [])]
@@ -198,24 +227,17 @@ export function past([day, f, kg, vals, sp, bpm], k) {
   return { date, text, feel: FEEL[f] ?? '' }
 }
 
-/** Where to scroll a row of buttons after a tap at x (from the row's left):
- *  the next one comes under the finger, or the one before if the tap was on
- *  the left. `chips`: [left, width] of each, in the row's own length. */
-export function follow(chips, i, x, view, now) {
-  const end = Math.max(0, chips.at(-1)[0] + chips.at(-1)[1] + 8 - view)
-  const next = chips[x > view / 2 ? i + 1 : i - 1] ?? chips[i]
-  const [left, width] = next
-  let to = next === chips[i] ? now : left + width / 2 - x
-  to = Math.max(to, left + width + 8 - view)      // all of it on the screen
-  to = Math.min(to, left - 8)
-  return Math.round(Math.max(0, Math.min(end, to)))
-}
+/** A label for half the width of the screen. */
+export const brief = (label) => label.replace(' to the ears', '').replace(' only half of the way', ' only halfway').replace(' over the front leg', ' forward')
 
 export function result(plan, st, now) {
   const sec = (ms) => Math.round(ms / 1000)
   const b = sec(st.start || now), when = (t) => Math.max(0, sec(t) - b)
   const out = { v: 1, i: plan.i, b, f: sec(now), x: [] }
-  if (st.note.trim()) out.n = st.note.trim()
+  const said = dayNote(st)
+  if (said) out.n = said
+  // Only notes, nothing started: the exercises are still to come, not "not done".
+  if (!st.start && !st.ex.some((x) => x.skip || anySets(x))) return out
   st.ex.forEach((x, e) => {
     const all = Object.entries(x.done).filter(([, s]) => s.length)
     for (const [o, sets] of all) {
@@ -238,13 +260,18 @@ export function result(plan, st, now) {
 }
 
 const size = (s) => new TextEncoder().encode(s).length
-/** As text, within what Telegram carries: the taps' times go first (the sets keep theirs), then the notes' ends. */
+/** As text, within what Telegram carries: the taps' times go first (the sets keep theirs), then the ends of the
+ *  notes on exercises, and only then the end of the day's own notes. */
 export function pack(res, most = MAX_BYTES) {
   let text = JSON.stringify(res)
   if (size(text) > most) { const { l, ...rest } = res; res = rest; text = JSON.stringify(res) }
   for (let max = 100; size(text) > most && max >= 0; max -= 20) {
-    const cut = (r) => (r.n ? { ...r, n: [...r.n].slice(0, max).join('') } : r)
-    text = JSON.stringify({ ...cut(res), x: res.x.map(cut) })
+    res = { ...res, x: res.x.map((r) => (r.n ? { ...r, n: [...r.n].slice(0, max).join('') } : r)) }
+    text = JSON.stringify(res)
+  }
+  for (let all = [...(res.n ?? '')]; size(text) > most && all.length;) {
+    all = all.slice(0, Math.floor(all.length * 0.9))
+    text = JSON.stringify({ ...res, n: all.join('') + '… (cut here: too long to send)' })
   }
   return text
 }

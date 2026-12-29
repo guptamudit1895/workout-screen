@@ -133,6 +133,15 @@ export class Library {
     return this.pair('equipment', name)
   }
 
+  /** Added for this page: the parts of the body (vertices of the seamless skin, the same in every rig). */
+  async places(): Promise<Record<string, number[]>> {
+    try {
+      return await (await get(`${this.base}/regions.json`)).json()
+    } catch {
+      return {}
+    }
+  }
+
   skin(sex: Sex) {
     return `${this.base}/skins/${sex}.jpg`
   }

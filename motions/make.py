@@ -10,11 +10,12 @@ Everything it prints is JSON. The words of a pose are explained at the top of fl
 import json, os, re, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import numpy as np
-import build as B, lib, mistakes as W, flow
+import build as B, check, lib, mistakes as W, flow
 from body import V, X, Y, Z, unit
 from flow import SIDED, ONE, REP, LOWER, rep, skin_part
 from gear import BAND, DARK, PAD, FRAME, STRAP, WOOD, BLUE
 from sets.r_cardio import gait, cycle, on_deck, WALK, WALKM, WB
+from sets.s_machines import on_treadmill
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 KNOWN = {e['id']: e for e in lib.ALL}
 SIGN = {'L': -1, 'R': 1}
@@ -116,7 +117,8 @@ def exercise(d):
     if len(d.get('keys', [])) > 16 or len(d.get('gear', [])) > 6 or not 1 <= float(d.get('seconds') or 3) <= 12: raise ValueError('up to 16 keys, 6 pieces of gear, 1 to 12 seconds')
     name = str(d['name']).strip(); id_ = lib.slug(d.get('id') or name); n = len(lib.ALL)
     if d.get('gait'):
-        if d['gait'] == 'treadmill': on_deck(name, 1.10, float(d.get('slope', 0)), WALKM, **{**WALK, 'lean': 3})
+        if float(d.get('slope') or 0): raise ValueError('a treadmill walk is flat here; the page has the Incline Treadmill Walk')
+        if d['gait'] == 'treadmill': on_deck(name, 1.10, 0, WALKM, **{**WALK, 'lean': 3}); on_treadmill(lib.ALL[-1])
         else: cycle(name, WALKM, gait(**{**WALK, 'lean': 2}), 1.10, base=WB, rig='palm')
         e = lib.ALL.pop(); e['set'] = 'r_cardio'
     else:
@@ -159,6 +161,7 @@ def make(d, out):
     finally: lib.ALL.pop()
     if line.startswith('FAIL'): raise ValueError('the builder could not solve it: ' + line.strip().splitlines()[-1][:300])
     words = line.split(' acc ')[1].split(None, 1)
+    deep = 1000 * check.underfoot(out / 'data/clips' / f"{e['id']}-male.bin"); words = [words[0], f"{words[1] if len(words) > 1 else ''} SUNK {deep:.0f}"] if deep > 15 else words
     return dict(id=e['id'], name=e['name'], entry=dict(m=[[m, s] for m, s in e['muscles']], x=[[m[0], m[2], m[1]] for m in e['wrong']], o=1), notes=words[1].strip() if len(words) > 1 else '')
 
 def add(r, spec, out):

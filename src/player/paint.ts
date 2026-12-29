@@ -39,7 +39,7 @@ export function paintMuscles(skin: Skin, opacity: number[], selected = 0) {
 }
 
 /** Fades out from the marked spot of a mistake, measured along the skin of the current pose. */
-export function paintSpot(skin: Skin, region: string, radius: number) {
+export function paintSpot(skin: Skin, region: string, radius: number, places: Record<string, number[]> = {}) {
   const { points: p, triangles, clip } = skin
   const count = p.length / 3
   const distance = new Float32Array(count).fill(Infinity)
@@ -47,6 +47,8 @@ export function paintSpot(skin: Skin, region: string, radius: number) {
   for (const side of ['L', 'R']) {
     if (clip.has(region + side)) frontier.push(...clip.array(region + side, Uint16Array))
   }
+  // Changed for this page: a clip has only the parts of its own mistakes; the others come from a list for all.
+  if (!frontier.length) frontier = [...(places[region] ?? [])]
   if (!frontier.length) return null
   for (const i of frontier) distance[i] = 0
   const edges = Array.from({ length: count }, (): number[] => [])

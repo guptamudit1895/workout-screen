@@ -21,9 +21,14 @@ export function wheel(el, { values, value, label, unit, onTick, onChange }) {
     roll.setAttribute('aria-valuetext', `${values[at].text} ${unit}`)
   }
   const go = (i, smooth = true) => roll.scrollTo({ top: i * ROW, behavior: smooth ? 'smooth' : 'instant' })
+  // Only his finger (or a key) changes the number. When the browser moves the row by itself, while
+  // the screen is still being laid out, it goes back to its place.
+  let his = false, back = 0
+  for (const what of ['pointerdown', 'touchstart', 'wheel', 'keydown', 'focus']) roll.addEventListener(what, () => { his = true }, { passive: true })
   roll.addEventListener('scroll', () => {
     const i = Math.max(0, Math.min(values.length - 1, Math.round(roll.scrollTop / ROW)))
     if (i === at) return
+    if (!his) { if (back++ < 20) go(at, false); return }
     at = i
     mark()
     onTick?.()

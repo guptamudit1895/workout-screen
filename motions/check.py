@@ -101,6 +101,30 @@ def check(args):
         if slide > .012: bad.append(f'feet {1000 * slide:.0f} mm a step')
     return ex, sex, bad
 
+def underfoot(path):
+    """How far a foot sinks into what it stands on (a treadmill's belt, a box), in metres, over the whole movement and in every form. The floor is `floor` above."""
+    h, a = read(path); r = Rig(h['rig']); J = r.joints; own = np.array(J)[r.weight.argmax(1)]; worst = 0.; M0 = a('good').reshape(-1, len(J), 3, 4)
+    still = [(p @ matrix(at[3:]).T + at[:3]) for n, *at in h.get('pieces', []) if 'treadmill' in n for p, _ in [cloud(n)]] + ([cloud(h['stationary'])[0]] if h.get('stationary') and 'treadmill' in path.name else [])
+    belts = []
+    for p in still:      # the belt: the highest points of the middle, along its length
+        q = p[(abs(p[:, 0]) < .2) & (p[:, 1] < .7) & (abs(p[:, 2]) < .7)]; z = [x for x in np.linspace(-.6, .6, 7) if (abs(q[:, 2] - x) < .1).any()]
+        if len(z) > 1: belts.append(np.polyfit(z, [q[abs(q[:, 2] - x) < .1][:, 1].max() for x in z], 1))
+    ends = a('goodParts').reshape(len(M0), -1, 6)[0] if 'goodParts' in h['layout'] else np.zeros((0, 6)); boxes = []
+    for p in h.get('parts', [])[len(ends):]:
+        q = part(*p[:3], np.array(p[4:7]), np.array(p[7:10]))
+        if p[0] == 1 and q[:, 1].max() > .02 and np.ptp(q[:, 0]) > .15 and np.ptp(q[:, 2]) > .15: boxes.append((q.min(0), q.max(0)))
+    if not belts and not boxes: return 0.
+    for key in sorted(set(h['paths'].values())):
+        for m in a(key).reshape(-1, len(J), 3, 4).astype(float):
+            s = r.pose(m)
+            for k in 'LR':
+                f = s[own == 'foot' + k]
+                for b in belts: worst = max(worst, float((np.polyval(b, f[:, 2]) - f[:, 1]).max()))
+                for lo, hi in boxes:
+                    q = f[((f[:, [0, 2]] > lo[[0, 2]]) & (f[:, [0, 2]] < hi[[0, 2]])).all(1)]
+                    if len(q) > 20 and q[:, 1].max() > hi[1] > q[:, 1].min(): worst = max(worst, float(hi[1] - q[:, 1].min()))
+    return worst
+
 def wrong(args):
     """Equipment that goes much deeper into the body in a wrong form than in the correct one."""
     ex, sex, _ = args; h, a = read(ROOT / f"data/clips/{ex}-{sex}.bin"); bad = []

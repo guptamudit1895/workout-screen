@@ -261,7 +261,9 @@ def stairs(cycles=3, N=16):
             for w, d, c, dy, dz in ((.034, .250, 0x24282C, -.017, 0), (.170, .016, 0x4A5259, .100, .118)): f = lambda i, e, s=s, o=o, dy=dy, dz=dz: tread(s(i)) + V(e * .279 * o(i), dy, dz) if o(i) > .02 else V(e * .003, .45, .30); g.move(1, w, d, c, lambda i, f=f: f(i, -1), lambda i, f=f: f(i, 1))
     fit('Stair Climber', K, dict(hip=(0, 1.4, -.22), lean=8, nod=-4, kn=(.1, .3, 1), el=(.5, -.6, -1), fo=5), flow=True, seconds=1.5 * cycles, times=[j / M for j in range(M)], root='fix', arm='on', hold=hold, leg='on', step=step, fast=95, gear=g_, camera=(-1, .2, -.75))
 stairs()
+def on_treadmill(e, inc=0.):
+    """The gym's treadmill under a gait: the belt's top is .203 m up, so the whole body is raised by as much."""
+    P = Piece('treadmill', at=(0, 0, .30)); t = .15 * inc; e['gear'] = lambda g, P=P, inc=inc: g.place(P, skip=(2,), **({'incline': lambda i: inc} if inc else {})); e['spec']['modes']['raised'] = lambda S, t=t, inc=inc: (.203 + .1435 * inc) - t * (.55 * S + .30)
 def treadmills():
-    for name, inc in (('Treadmill Run', 0.), ('Incline Treadmill Walk', 1.)):
-        e = next(e for e in ALL if e['name'] == name); P = Piece('treadmill', at=(0, 0, .30)); t = .15 * inc; e['gear'] = lambda g, P=P, inc=inc: g.place(P, skip=(2,), **({'incline': lambda i: inc} if inc else {})); e['spec']['modes']['raised'] = lambda S, t=t, inc=inc: (.203 + .1435 * inc) - t * (.55 * S + .30)
+    for name, inc in (('Treadmill Run', 0.), ('Incline Treadmill Walk', 1.)): on_treadmill(next(e for e in ALL if e['name'] == name), inc)
 treadmills()

@@ -272,6 +272,38 @@ export class Skin {
     this.shade()
   }
 
+  /** The frames where the good form is furthest from its first position: one, or one for each side. */
+  far() {
+    const { samples, keys } = this.paths.get('good')!
+    const n = this.joints.length
+    const away = Array.from({ length: this.frames }, (_, frame) => {
+      const x = this.depth[frame] * (keys - 1)
+      const key = Math.min(Math.floor(x), keys - 2)
+      let sum = 0
+      for (let i = 0; i < n; i++) {
+        for (const c of [3, 7, 11]) {
+          const a = samples[12 * (n * key + i) + c]
+          sum += (a + (x - key) * (samples[12 * (n * (key + 1) + i) + c] - a) - samples[12 * i + c]) ** 2
+        }
+      }
+      return Math.sqrt(sum)
+    })
+    const most = Math.max(...away)
+    const found: number[] = []
+    let start = -1
+    away.push(0)
+    away.forEach((d, i) => {
+      if (d > 0.93 * most && start < 0) start = i
+      if (d <= 0.93 * most && start >= 0) {
+        const top = Math.max(...away.slice(start, i))
+        const held = away.slice(start, i).flatMap((v, k) => (v > 0.995 * top ? [start + k] : []))
+        found.push(held[held.length >> 1])
+        start = -1
+      }
+    })
+    return found
+  }
+
   /** Where a hand holds its dumbbell. */
   hold(joint: number, position: Vector3, turn: Quaternion) {
     const k = 12 * joint

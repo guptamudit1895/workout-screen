@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { createCipheriv, randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import * as S from '../src/session.js'
+import { DEMO } from '../src/demo.js'
 
 const plan = { v: 1, i: '20270101-ab12', d: '2027-01-01', t: 'Test day', c: 'Coach', e: [
   { n: 'Chest press machine', c: 'machine-chest-press', k: 'r', s: 3, lo: 12, hi: 15, w: 15, r: 75, a: [{ n: 'Cable press', w: 5 }, { n: 'Floor press', w: 6, lo: 10 }] },
@@ -105,16 +107,6 @@ test('past sessions in words', () => {
   assert.equal(S.past([20815, 'r', 0, [8]], 'm').text, '8 min')
 })
 
-test('the row of forms: the next one comes under the finger', () => {
-  const chips = [[8, 110], [124, 170], [300, 150], [456, 120], [582, 140]]
-  const under = (i, x, now = 0) => { const to = S.follow(chips, i, x, 374, now); return chips.findIndex(([l, w]) => x + to >= l && x + to <= l + w) }
-  assert.equal(under(2, 340), 3)
-  assert.equal(under(3, 340), 4)
-  assert.equal(S.follow(chips, 4, 340, 374, 356), 356)
-  assert.equal(under(2, 60, 280), 1)
-  assert.equal(S.follow(chips, 0, 60, 374, 0), 0)
-})
-
 test('Alternative goes 1/3, 2/3, 3/3 and back to the original', () => {
   const e = { n: 'A', a: [{ n: 'B' }, { n: 'C' }, { n: 'D' }] }
   const seen = []
@@ -130,17 +122,74 @@ test('a clip named as its exercise travels as 1', async () => {
   assert.deepEqual([e.c, e.a[0].c, e.a[1].c], ['neck-rotation-right', 'svend-press', 'other'])
 })
 
-test('the timer: ends at its time also when the page was closed, pauses, and counts what was done', () => {
+test('the timer goes on past its minutes, also with the page closed, pauses, and counts what was done', () => {
   const at = 1e12, min = 6e4, run = S.startRun(1, 0, 10, at)
   assert.equal(S.leftOf(run, at + 4 * min), 6 * min)
-  assert.deepEqual(S.ranFor(run, at + 3 * 60 * min), { val: 10, t: at + 10 * min })
+  assert.deepEqual(S.ranFor(run, at + 15.2 * min), { val: 15, t: at + 15.2 * min })       // 15 instead of 10
+  assert.equal(S.leftOf(run, at + 15 * min), 0); assert.equal(S.ranMs(run, at + 15 * min), 15 * min)
+  const late = S.pauseRun(run, at + 15 * min)                                               // paused after its minutes
+  assert.equal(S.ranFor(late, at + 40 * min).val, 15)
+  assert.equal(S.ranFor(S.goOn(late, at + 40 * min), at + 43 * min).val, 18)
   const held = S.pauseRun(run, at + 4 * min)
   assert.equal(S.leftOf(held, at + 50 * min), 6 * min)
-  const on = S.goOn(held, at + 50 * min)
-  assert.deepEqual(S.ranFor(on, at + 60 * min), { val: 10, t: at + 56 * min })
+  assert.deepEqual(S.ranFor(S.goOn(held, at + 50 * min), at + 60 * min), { val: 14, t: at + 60 * min })
   assert.equal(S.ranFor(run, at + 20e3), null)
   assert.equal(S.ranFor(run, at + 7.4 * min).val, 7)
   assert.equal(S.ranFor(held, at + 90 * min).val, 4)
+})
+
+test('a forgotten timer counts the planned minutes and says so', () => {
+  const at = 1e12, min = 6e4, run = S.startRun(1, 0, 10, at, 4.5, 0)
+  assert.equal(S.forgotten(run, at + 70 * min), false); assert.equal(S.ranFor(run, at + 70 * min).val, 70)
+  assert.equal(S.forgotten(run, at + 71 * min), true)
+  assert.deepEqual(S.ranFor(run, at + 180 * min), { val: 10, t: at + 10 * min, v: 4.5, g: 0, left: 1 })
+  assert.equal(S.forgotten(S.pauseRun(run, at + 12 * min), at + 500 * min), false)          // paused is not forgotten
+})
+
+test('speeds set after the planned minutes are in the set too', () => {
+  const at = 1e12, min = 6e4
+  let run = S.startRun(0, 0, 10, at, 4.5, 0)
+  run = S.changeRun(run, at + 12 * min, 5)
+  assert.deepEqual(S.ranFor(run, at + 20 * min), { val: 20, t: at + 20 * min, v: 4.5, g: 0, p: [[720, 4.5, 0], [480, 5, 0]] })
+})
+
+test('notes of the day: several, with their time, sent as lines, and never the first to be cut', () => {
+  const st = S.fresh(plan), at = new Date(2027, 0, 1, 12, 20).getTime()
+  assert.equal(S.used(st), false)
+  assert.equal(S.addNote(st, '   ', at), false)
+  S.addNote(st, ' Cat cow\n2 × 10 ', at); S.addNote(st, 'Foam roller 5 min', at + 60 * 6e4)
+  assert.equal(S.used(st), true)
+  assert.equal(S.result(plan, st, at).n, '12:20 PM Cat cow 2 × 10\n1:20 PM Foam roller 5 min')
+  assert.deepEqual(S.result(plan, st, at).x, [])                          // a day with notes only can be sent
+  st.ex.forEach((x) => { x.note = 'é'.repeat(700); x.skip = 'Other' })
+  const cut = JSON.parse(S.pack(S.result(plan, st, at)))
+  assert.match(cut.n, /Foam roller 5 min$/); assert.ok([...(cut.x[0].n ?? '')].length <= 100)
+  for (let i = 0; i < 30; i++) S.addNote(st, 'x'.repeat(400), at)
+  const text = S.pack(S.result(plan, st, at))
+  assert.ok(new TextEncoder().encode(text).length <= S.MAX_BYTES); assert.match(JSON.parse(text).n, /cut here: too long to send\)$/)
+})
+
+test('a day saved by the page before this one opens with its note and its timer', () => {
+  const old = { ...S.fresh(plan), note: 'Shoulder felt tight', at: 1.8e12, run: S.startRun(1, 0, 8, 1.8e12) }
+  delete old.notes; delete old.draft
+  const st = S.opened(old)
+  assert.deepEqual(st.notes, [[1.8e12, 'Shoulder felt tight']]); assert.equal(st.note, ''); assert.equal(st.draft, '')
+  assert.equal(S.ranFor(st.run, 1.8e12 + 11 * 6e4).val, 11)
+  assert.deepEqual(S.opened(st).notes.length, 1)
+})
+
+test('what to do: every line is short, from two pages, and can be shown on its animation', () => {
+  const data = (name) => JSON.parse(readFileSync(new URL(`../docs/data/${name}.json`, import.meta.url)))
+  const cues = data('cues'), catalog = data('catalog'), places = Object.keys(data('regions'))
+  for (const [id, { d, s }] of Object.entries(cues)) {
+    assert.ok(d.length >= 3 && d.length <= 4, id); assert.ok(new Set(s).size >= 2, id + ' sources'); assert.ok(s.every((u) => u.startsWith('https://')), id)
+    for (const [text, light, hold] of d) {
+      assert.ok(text.length <= 28, `${id}: ${text}`)
+      assert.ok(!catalog[id] || places.includes(light) || catalog[id].m.some(([m]) => m === light), `${id}: ${light}`)
+      assert.ok([undefined, 0, 1].includes(hold), id)
+    }
+  }
+  for (const e of DEMO.e) for (const o of [e, ...(e.a ?? [])]) assert.ok(cues[o.c], o.c)
 })
 
 test('everything he puts in has its time', () => {

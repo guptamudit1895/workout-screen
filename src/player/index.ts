@@ -16,6 +16,20 @@ export interface Mistake {
   region: string
 }
 
+/** Added for this page: what to do in the good form. */
+export interface Cue {
+  /** The muscle to feel (1 is the first of the clip) or the part of the body to look at. */
+  muscle?: number
+  region?: string
+  /** Where the figure waits a moment: 1 is the far end of the movement, 0 its first position. */
+  hold?: 0 | 1
+}
+
+/** How far a part of the body is marked, in metres. */
+const RADIUS: Record<string, number> = { back: 0.12, chest: 0.12, hips: 0.12, torso: 0.14, neck: 0.09, elbows: 0.09, arms: 0.09 }
+/** How long the figure waits at a hold, in seconds. */
+const WAIT = 2
+
 export interface PlayerOptions {
   /** Address of the data folder. */
   data: string
@@ -84,6 +98,12 @@ export class ExercisePlayer {
   private muscle = 0
   private mistake: Mistake | null = null
   private wrong = false
+  private doing: Cue | null = null
+  private stops: number[] = []
+  private places: Record<string, number[]> = {}
+  private waits = 0
+  /** How much of the green is seen (points of a small picture). */
+  green = 0
   speed = 1
 
   constructor(
@@ -145,8 +165,9 @@ export class ExercisePlayer {
     const request = (this.request = new AbortController())
     const clip = await this.library.clip(id, sex, request.signal)
     const { rig, prop, stationary, pieces = [], rigid = [] } = clip.header
-    const [bones, moving, fixed, texture, ...machine] = await Promise.all([
+    const [bones, places, moving, fixed, texture, ...machine] = await Promise.all([
       this.library.rig(rig),
+      this.library.places(),
       prop ? this.library.equipment(prop) : null,
       stationary ? this.library.equipment(stationary) : null,
       this.texture(sex),
@@ -154,6 +175,7 @@ export class ExercisePlayer {
     ])
     if (request.signal.aborted) return false
     const skin = new Skin(clip, bones)
+    this.places = places
     this.clear()
 
     const group = new THREE.Group()
@@ -199,6 +221,9 @@ export class ExercisePlayer {
     this.weights = { good: 1 }
     this.change = this.move = this.mistake = null
     this.wrong = false
+    this.doing = null
+    this.stops = []
+    this.waits = 0
     this.muscle = 0
     this.opacity = opacity.map((o) => 0.8 * o)
     this.home = this.view(clip.header.camera)
@@ -238,6 +263,9 @@ export class ExercisePlayer {
   compare(mistake: Mistake | null, wrong = true) {
     if (!this.loaded) return
     this.mistake = mistake
+    this.doing = null
+    this.stops = []
+    this.waits = 0
     this.controls.autoRotate = !still()
     this.wrong = Boolean(mistake) && wrong
     const to = this.wrong ? mistake!.id : 'good'
@@ -255,6 +283,63 @@ export class ExercisePlayer {
     if (view) this.go(view)
     this.repaint()
     this.wake()
+  }
+
+  /** The good form with one thing to do marked in green; it waits a moment where that has to be held. */
+  cue(cue: Cue) {
+    this.compare(null)
+    if (!this.loaded) return
+    this.doing = cue
+    this.stops = cue.hold === undefined ? [] : cue.hold ? this.loaded.skin.far() : [0]
+    this.repaint()
+    const side = this.side()
+    if (side) this.go(side)
+    this.wake()
+  }
+
+  /** The side from which most of the green is seen: the usual one unless another shows much more. */
+  private side(): View | null {
+    if (!this.home || !this.loaded) return null
+    // The belly and the breathing are shown from the front.
+    if (this.doing?.region === 'torso') return this.home
+    const N = 96
+    const small = new THREE.WebGLRenderTarget(N, N)
+    const pixels = new Uint8Array(4 * N * N)
+    const eye = this.camera.position.clone()
+    const { clock, weights } = this
+    const aspect = this.camera.aspect
+    this.clock = this.stops[0] ?? 0
+    this.weights = { good: 1 }
+    this.draw()
+    const turn = Math.atan2(this.home.from.x, this.home.from.z)
+    let best: View = this.home
+    let most = 0
+    for (let i = 0; i < 12; i++) {
+      const a = turn + (i * Math.PI) / 6
+      const view = i ? { ...this.home, from: new THREE.Vector3(Math.sin(a), 0.22, Math.cos(a)).normalize() } : this.home
+      this.camera.position.copy(view.target).addScaledVector(view.from, view.distance)
+      this.camera.lookAt(view.target)
+      this.renderer.setRenderTarget(small)
+      this.renderer.clear()
+      this.renderer.render(this.scene, this.camera)
+      this.renderer.readRenderTargetPixels(small, 0, 0, N, N, pixels)
+      let seen = 0
+      for (let p = 0; p < pixels.length; p += 4) if (pixels[p + 1] > 1.35 * pixels[p] && pixels[p + 1] > 1.2 * pixels[p + 2]) seen++
+      if (seen > (i ? 1.4 : 1) * most || (i > 1 && best !== this.home && seen > most)) {
+        most = seen
+        best = view
+      }
+    }
+    this.green = most
+    this.renderer.setRenderTarget(null)
+    small.dispose()
+    this.camera.aspect = aspect
+    this.camera.position.copy(eye)
+    this.camera.lookAt(this.controls.target)
+    this.clock = clock
+    this.weights = weights
+    this.draw()
+    return best
   }
 
   setColors(accent: THREE.ColorRepresentation, background: THREE.ColorRepresentation | null) {
@@ -331,8 +416,12 @@ export class ExercisePlayer {
     if (!this.loaded) return
     const { skin, body } = this.loaded
     const radius = this.mistake && skin.clip.header.guides?.[this.mistake.id]?.radius
-    const spot = this.mistake && radius ? paintSpot(skin, this.mistake.region, radius) : null
-    const weights = spot ?? paintMuscles(skin, this.opacity, this.muscle)
+    const place = this.doing?.region
+    const spot = this.mistake && radius ? paintSpot(skin, this.mistake.region, radius) : place ? paintSpot(skin, place, RADIUS[place] ?? 0.1, this.places) : null
+    const feel = this.doing?.muscle ?? 0
+    // The muscle of a cue is painted in full, however small its share of the work.
+    const strength = feel ? this.opacity.map(() => 0.8) : this.opacity
+    const weights = spot ?? paintMuscles(skin, strength, feel || this.muscle)
     const { tint, bias, gain, most } = this.paint
     if (spot) {
       tint.value.set(this.wrong ? BAD : GOOD)
@@ -340,7 +429,8 @@ export class ExercisePlayer {
       bias.value = 0
       gain.value = 1.2
     } else {
-      tint.value.copy(this.accent)
+      if (feel) tint.value.set(GOOD)
+      else tint.value.copy(this.accent)
       most.value = 0.8
       bias.value = 0
       gain.value = 1
@@ -411,7 +501,17 @@ export class ExercisePlayer {
       if (this.running) {
         const before = this.frame
         const rush = this.loaded.skin.rushes ? (this.weights.tempo ?? 0) : 0
-        this.clock = (this.clock + dt * this.fps * this.speed * (1 + rush)) % this.frames
+        if (this.waits > 0) this.waits -= dt
+        else {
+          const from = this.clock
+          this.clock = (from + dt * this.fps * this.speed * (1 + rush)) % this.frames
+          const gone = (f: number) => (f - from + this.frames) % this.frames
+          const stop = this.stops.find((f) => gone(f) > 0 && gone(f) <= gone(this.clock))
+          if (stop !== undefined) {
+            this.clock = stop
+            this.waits = WAIT
+          }
+        }
         stale ||= before !== this.frame
       }
       if (stale) this.draw()
@@ -419,7 +519,7 @@ export class ExercisePlayer {
         this.idle += dt
         if (this.idle > REST) this.controls.autoRotate = true
       }
-      if (this.running && !this.mistake && !this.move) this.controls.update(dt)
+      if (this.running && !this.mistake && !this.doing && !this.move) this.controls.update(dt)
     }
     this.renderer.render(this.scene, this.camera)
     if (this.loaded && (this.running || this.change || this.move)) this.wake()
