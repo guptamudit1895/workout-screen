@@ -16,12 +16,12 @@
 // Result: {v:1, i:id, b:start, f:end, n:note, x:[
 //   {e:index, o:option, k:kind, s:[[kg|null, value, when]], t:time, f:feel, n:note} |   treadmill sets go on:
 //      km/h, incline, and if they changed on the way [[seconds, km/h, incline]]
-//   {e:index, q:reason, n:note}], l:[[when, tap, exercise, option or value]]}
+//   {e:index, q:reason, n:note}], a:[{e:index, n:name, k:kind, u:1 typed by him}] what he added behind the plan, l:[[when, tap, exercise, option or value]]}
 //   n of the whole = his notes on the day, one a line: "12:20 PM text"
 //   when = seconds after b; taps are in EVENTS
 
 export const MAX_BYTES = 4096                 // what Telegram carries back
-export const EVENTS = { s: 'started', g: 'timer started', p: 'timer paused', r: 'timer went on', x: 'timer stopped', z: 'timer left on', a: 'took option', l: 'put off', f: 'how it felt', k: 'skipped', c: 'set corrected', n: 'note' }
+export const EVENTS = { s: 'started', g: 'timer started', p: 'timer paused', r: 'timer went on', x: 'timer stopped', z: 'timer left on', a: 'took option', l: 'put off', f: 'how it felt', k: 'skipped', c: 'set corrected', n: 'note', '+': 'added' }
 export const FEELS = ['easy', 'right', 'hard', 'failed']
 export const REASONS = ['Too hard', 'Pain or discomfort', 'Machine busy', 'No time', 'Not feeling it', 'Other']
 
@@ -128,8 +128,9 @@ export const used = (st) => Boolean(st?.run || st?.notes?.length || st?.draft?.t
 
 export const slug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
+export const blank = () => ({ opt: 0, done: {}, feel: '', note: '', skip: '', over: false, later: false })
 export const fresh = (plan) => ({ v: 1, id: plan.i, start: 0, cur: 0, rest: 0, note: '', notes: [], draft: '', sent: 0, at: 0, run: null, log: [],
-  ex: plan.e.map(() => ({ opt: 0, done: {}, feel: '', note: '', skip: '', over: false, later: false })) })
+  ex: plan.e.map(blank) })
 
 export const options = (e) => [e, ...(e.a ?? [])]
 export const option = (plan, st, i) => {
@@ -249,12 +250,15 @@ export function result(plan, st, now) {
       }
       out.x.push(r)
     }
+    if (plan.e[e].ad && !all.length) return      // added and not done: as if never added
     if (x.skip || !all.length) {
       const r = { e, q: x.skip || 'Not done' }
       if (x.skip && x.note.trim()) r.n = x.note.trim()
       out.x.push(r)
     }
   })
+  const added = plan.e.flatMap((x, e) => (x.ad ? [{ e, n: x.n, k: x.k, ...(x.cu ? { u: 1 } : {}) }] : []))
+  if (added.length) out.a = added
   if (st.log?.length) out.l = st.log.map(([t, ...rest]) => [when(t), ...rest])
   return out
 }

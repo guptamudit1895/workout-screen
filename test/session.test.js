@@ -5,6 +5,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import * as S from '../src/session.js'
 import * as B from '../src/body.js'
+import * as A from '../src/add.js'
 import { lock, put } from '../src/send.js'
 import { DEMO } from '../src/demo.js'
 
@@ -302,4 +303,49 @@ test('sending: ok, try later, or the key is refused', async () => {
   assert.equal(await with_(answer(403, { 'x-ratelimit-remaining': '0' })), 'later')
   assert.equal(await with_(() => { throw new TypeError('offline') }), 'later')
   assert.match(seen[0][0], /repos\/me\/box\/contents\/in\/5-[\w-]{8}\.json$/); assert.ok(!seen[0][0].includes('secret') && !seen[0][1].body.includes('secret'))
+})
+
+const EX = { g: [[5, 10], 2], x: [['Dumbbell curl', 1, 0, 0, '', 4, 0], ['Barbell deadlift', 1, 2, 1, 'high: heavy hinge', 0, 0], ['Leg press', 'machine-leg-press', 1, 1, 'moderate', 1, 1], ['Plank', 'front-plank-on-elbows', 0, -1, '', 0, 0]], p: { 0: { k: 'r', s: 2, lo: 12, hi: 15, w: 5, u: [5, 10], h: [[20800, 'e', 5, [12, 12]]] } } }
+
+test('add a workout: every 3D once, his most done and liked first, the risky and unchecked say so', () => {
+  const catalog = JSON.parse(readFileSync(new URL('../docs/data/catalog.json', import.meta.url))), all = A.items(EX, catalog)
+  assert.deepEqual(all.slice(0, 2).map((x) => x.n), ['Dumbbell curl', 'Leg press'], 'done 4 and 1 + liked: 4 each, the green one first')
+  for (const c of Object.keys(catalog)) assert.equal(all.filter((x) => x.c === c).length, 1, c)
+  assert.equal(all.find((x) => x.c === 'barbell-squat').light, -1)
+  assert.deepEqual(A.items(undefined, {}), [])
+  const names = (q) => A.find(all, q, (x) => (catalog[x.c]?.m ?? []).map(([m]) => m).join(' ')).map((x) => x.n)
+  assert.equal(names('dumbbell curls')[0], 'Dumbbell curl'); assert.ok(names('pushup').includes('Push up')); assert.ok(names('BICEPS').includes('Dumbbell curl'), 'by muscle')
+  assert.deepEqual(names('zzz'), []); assert.equal(names('  ').length, all.length)
+  const kind = (c) => A.kindOf({ c, n: c })
+  assert.deepEqual(['treadmill-walk', 'walk', 'indoor-cycling-spin-bike', 'elliptical', 'freestyle-swim', 'long-run', 'steady-state-rowing-machine'].map(kind), Array(7).fill('m'))
+  assert.deepEqual(['front-plank-on-elbows', 'wall-sit', 'doorway-pec-stretch', 'dead-hang', 'farmers-carry'].map(kind), Array(5).fill('s'))
+  assert.deepEqual(['walking-lunge', 'banded-monster-walk', 'dumbbell-row', 'air-squat', 'plank-row', 'heel-and-toe-walks', 'bicycle-crunches'].map(kind), Array(7).fill('r'))
+})
+
+test('add a workout: what he has done keeps its weight; the coach’s plan is never changed', () => {
+  const all = A.items(EX, {}), st = S.fresh(plan), before = JSON.stringify(plan)
+  const curl = A.make(all[0]), lift = A.make(all.find((x) => x.light === 2))
+  assert.deepEqual([curl.w, curl.u, curl.h.length, curl.ad], [5, [5, 10], 1, 1]); assert.deepEqual([lift.w, lift.u, lift.q], [0, 2, 'For your back: high: heavy hinge'])
+  st.start = 1.8e12; st.sent = 5; st.final = 5
+  let p = A.put(plan, st, curl); p = A.put(p, st, A.custom({ n: ' Rope  climb ', k: 's', s: 2, val: 20, kg: 0 }, all))
+  assert.equal(JSON.stringify(plan), before); assert.deepEqual([st.sent, st.final, p.e.length, st.ex.length], [0, 0, 5, 5])
+  assert.deepEqual(A.again(plan, JSON.parse(JSON.stringify(st))).e, p.e, 'opened again'); assert.deepEqual(A.without(p).e, plan.e)
+  // the second done, the first taken out: the numbers follow
+  S.mark(st, 1.8e12 + 1e3, '+', 3); S.mark(st, 1.8e12 + 2e3, 'n', 4)
+  st.ex[4].done[0] = [{ kg: null, val: 20, t: 1.8e12 + 6e4 }]; st.cur = 4
+  assert.equal(S.result(p, st, 1.8e12 + 9e4).x.some((x) => x.e === 3), false, 'not done: not said')
+  assert.equal(A.drop(p, st, 4), p, 'with a set it stays'); assert.equal(A.drop(p, st, 0), p, 'the coach’s own stays')
+  p = A.drop(p, st, 3)
+  const r = S.result(p, st, 1.8e12 + 9e4)
+  assert.deepEqual(r.a, [{ e: 3, n: 'Rope climb', k: 's', u: 1 }]); assert.deepEqual(r.x.at(-1).s, [[null, 20, 60]]); assert.deepEqual([st.cur, st.ad.length], [3, 1])
+  assert.deepEqual(r.l, [[2, 'n', 3]])
+})
+
+test('a custom exercise: a name in the list takes its 3D and weights; none without a name', () => {
+  const all = A.items(EX, {})
+  assert.deepEqual(A.custom({ n: 'dumbbell CURL', k: 'r', s: 4, val: 8, kg: 7.5 }, all), { n: 'Dumbbell curl', c: 'dumbbell-curl', k: 'r', s: 4, lo: 8, r: 75, w: 7.5, u: [5, 10], ad: 1 })
+  assert.deepEqual(A.custom({ n: 'Zumba', k: 'm', s: 3, val: 25, kg: 5 }, all), { n: 'Zumba', k: 'm', s: 1, lo: 25, ad: 1, cu: 1 })
+  const no = { no: ['Rope climb'] }
+  assert.deepEqual([A.known('rope climbs', all, no)?.light, A.known('Deadlift barbell', all, no)?.light, A.known('Zumba', all, no), A.known(' ', all, no)], [2, 2, null, null], 'the custom form warns too')
+  assert.equal(A.custom({ n: '   ', k: 'r', s: 3, val: 12, kg: 0 }, all), null)
 })

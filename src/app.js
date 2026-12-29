@@ -3,6 +3,7 @@ import { wheel } from './wheel.js'
 import { DEMO } from './demo.js'
 import * as B from './body.js'
 import { lock as seal, put } from './send.js'
+import * as A from './add.js'
 
 const tg = window.Telegram?.WebApp
 const inside = Boolean(tg?.initData || (tg?.platform && tg.platform !== 'unknown'))
@@ -15,6 +16,7 @@ let week = null, day = '', got = 0          // the week behind a fixed link, the
 let plan, st, catalog = {}, cues = {}, player = null, making = null
 let copied = false
 let view = 'list', editing = -1, now = {}, sheet = '', form = '', slow = false, why = '', lit = ''
+let looked = '', top = 0, pick = null, own = null   // Add a workout: what he searched, how far down, the one looked at, the one he types
 
 // ---- Telegram: size, colours, and no closing by a slip of the finger
 function dress() {
@@ -42,18 +44,20 @@ function save() {
   if (week) try { localStorage.setItem('d-' + day, JSON.stringify({ at: st.at, plan })) } catch { /* private mode */ }
 }
 async function saved() {
-  const read = (t) => { try { const s = JSON.parse(t); return s?.v === 1 && s.ex?.length === plan.e.length ? S.opened(s) : null } catch { return null } }
+  const read = (t) => { try { const s = JSON.parse(t); return s?.v === 1 && s.ex?.length === A.again(plan, s).e.length ? S.opened(s) : null } catch { return null } }
   let one = null
   try { one = read(localStorage.getItem(key())) } catch { /* none */ }
   const two = await new Promise((ok) => {
     setTimeout(() => ok(null), 700)
     try { if (keeps) tg.DeviceStorage.getItem(key(), (err, v) => ok(err ? null : read(v))); else ok(null) } catch { ok(null) }
   })
-  return (two?.at ?? 0) > (one?.at ?? 0) ? two : one
+  const s = (two?.at ?? 0) > (one?.at ?? 0) ? two : one
+  if (s) plan = A.again(plan, s)
+  return s
 }
 
 // ---- the fixed link: the week, locked, from an unlisted file
-const begun = S.used
+const begun = (s) => S.used(s) || Boolean(s?.ad?.length)
 const mine = (d) => {
   try {
     const { plan } = JSON.parse(localStorage.getItem('d-' + d)), s = JSON.parse(localStorage.getItem('w-' + plan.i.replace(/[^\w-]/g, '_')))
@@ -88,7 +92,7 @@ async function openDay(d) {
 /** The page was left open and is looked at again: a new day, or changes. Never in the middle of a workout. */
 async function again(now) {
   if (!week || (st && begun(st) && !st.sent && day === today())) return
-  if (!now && Date.now() - got < 6e4 && day === today()) return
+  if (['add', 'pick', 'own'].includes(view) || (!now && Date.now() - got < 6e4 && day === today())) return
   const w = await loadWeek(S.weekLink(location.hash))
   if (w) week = w
   const at = view
@@ -145,12 +149,12 @@ async function show(clip) {
 }
 /** The figure stays clear of the bar above it and of the two lists below. */
 function room() {
-  if (view !== 'do') return player?.margins(0, 0)
+  if (view !== 'do' && view !== 'pick') return player?.margins(0, 0)
   const ways = app.querySelector('.ways')
   player?.margins(40, ways ? ways.offsetHeight + 8 : 0)
 }
 /** The figure moves and turns on every exercise, also before a timer is started or while it is paused. */
-function move() { if (view === 'do') player?.play() }
+function move() { if (view === 'do' || view === 'pick') player?.play() }
 async function warm() {
   try {
     const p = await getPlayer()
@@ -187,7 +191,7 @@ function pose(what) {
   for (const b of app.querySelectorAll('.ways button')) b.classList.toggle('on', what === (b.dataset.do ? 'do ' + b.dataset.do : b.dataset.form))
   const clip = catalog[wants]
   if (what.startsWith('do ')) {
-    const [, light, hold] = cuesOf(O())[+what.slice(3)] ?? [], muscle = (clip?.m ?? []).findIndex(([m]) => m === light) + 1
+    const [, light, hold] = cuesOf(view === 'pick' ? pick : O())[+what.slice(3)] ?? [], muscle = (clip?.m ?? []).findIndex(([m]) => m === light) + 1
     player?.cue({ ...(muscle ? { muscle } : { region: light }), ...(hold === undefined ? {} : { hold }) })
   } else {
     const m = (clip?.x ?? []).find(([id]) => id === what)
@@ -199,10 +203,10 @@ function pose(what) {
 function exercise() {
   const x = X(), o = O(), opts = S.options(plan.e[st.cur])
   const more = [timed() ? '<button data-a="did" id="did">Already done</button>' : '', warmup(st.cur) ? '' : '<button data-a="history">History</button>',
-    opts.length > 1 ? `<button data-a="alt">${S.altLabel(plan.e[st.cur], x.opt)}</button>` : '', '<button data-a="later" id="later">Later</button>', '<button data-a="skip">Skip</button>']
+    opts.length > 1 ? `<button data-a="alt">${S.altLabel(plan.e[st.cur], x.opt)}</button>` : '', '<button data-a="later" id="later">Later</button>', plan.e[st.cur].ad ? '' : '<button data-a="skip">Skip</button>']
   app.innerHTML = `<div class="stage">${bar()}<div class="none">${o.c ? 'Loading…' : 'No animation for this one'}</div>
     ${o.c ? `<button class="slow" data-a="slow" aria-label="Speed">${slow ? '½×' : '1×'}</button>` : ''}${o.q ? `<p class="tell">${esc(o.q)}</p>` : ''}${ways(o)}</div>
-  <div class="head">${warmup(st.cur) ? `<div class="warm">Warm-up ${plan.e.slice(0, st.cur + 1).filter((e) => e.b).length} of ${plan.e.filter((e) => e.b).length}</div>` : ''}${x.opt ? `<div class="swap">Instead of ${esc(opts[0].n)} · <button data-a="original">Go back</button></div>` : ''}
+  <div class="head">${warmup(st.cur) ? `<div class="warm">Warm-up ${plan.e.slice(0, st.cur + 1).filter((e) => e.b).length} of ${plan.e.filter((e) => e.b).length}</div>` : ''}${x.opt ? `<div class="swap">Instead of ${esc(opts[0].n)} · <button data-a="original">Go back</button></div>` : ''}${plan.e[st.cur].ad ? '<div class="swap">Added by you<span id="drop"> · <button data-a="drop">Remove</button></span></div>' : ''}
     <div class="name"><h1>${esc(o.n)}</h1><div class="sets"></div></div>
     <p class="goal">${esc(S.target(x.opt ? { ...o, s: S.wanted(plan, st, st.cur) } : o))}${o.h && !o.y ? ` <span class="last">· last time ${esc(S.past(o.h.at(-1), o.k).text)}</span>` : ''}</p>
     ${o.y ? `<p class="up">${esc(o.y)}</p>` : ''}</div>
@@ -262,6 +266,7 @@ function press() {
   const run = running(), l = document.getElementById('later')
   for (const a of ['alt', 'skip']) { const other = app.querySelector(`.more [data-a=${a}]`); if (other) other.disabled = Boolean(run) }
   document.getElementById('did')?.toggleAttribute('hidden', Boolean(run) || editing >= 0)
+  document.getElementById('drop')?.toggleAttribute('hidden', Boolean(run) || sets.length > 0)
   if (run) {
     const past = overtime(run), ran = S.ranMs(run, Date.now()), all = run.mins * 6e4, box = app.querySelector('.timer')
     box.classList.toggle('paused', !run.end); box.classList.toggle('past', past)
@@ -297,7 +302,7 @@ const state = (x, i) => {
   }
   return [i + 1, i === st.cur && st.start ? 'now' : '', (S.anySets(x) ? 'started · ' : '') + S.target(o) + (x.later ? ' · later' : '')]
 }
-const rows = () => `<ul class="list">${st.ex.map((x, i) => { const [mark, cls, text] = state(x, i); return `<li><button data-go="${i}"><span class="dot ${cls}">${mark}</span><span><b>${esc(O(i).n)}</b><small>${warmup(i) ? 'Warm-up · ' : ''}<span${st.run?.e === i ? ' id="running"' : ''}>${esc(text)}</span></small></span></button></li>` }).join('')}</ul>`
+const rows = () => `<ul class="list">${st.ex.map((x, i) => { const [mark, cls, text] = state(x, i); return `<li><button data-go="${i}"><span class="dot ${cls}">${mark}</span><span><b>${esc(O(i).n)}</b><small>${warmup(i) ? 'Warm-up · ' : plan.e[i].ad ? 'Added · ' : ''}<span${st.run?.e === i ? ' id="running"' : ''}>${esc(text)}</span></small></span></button></li>` }).join('')}</ul>`
 const credit = '<p class="credit">3D exercises by <a href="https://github.com/cihataykas/talktofit-3d-exercises">Cihat Aykaş</a> and <a href="https://github.com/devteamdrew/gym3d">devteamdrew</a>, <a href="licenses.txt">MIT</a>. Not medical advice.</p>'
 
 function list() {
@@ -306,8 +311,63 @@ function list() {
   const real = plan.e.filter((e) => !e.b).length, before = plan.e.length - real
   app.innerHTML = `<div class="scroll">${tabs()}${days()}<h1>${esc(plan.t)}</h1><p class="sub">${esc([plan.w, `${before ? 'warm-up + ' : ''}${real} exercise${real === 1 ? '' : 's'}`, on ? elapsed() : ''].filter(Boolean).join(' · '))}</p>
     ${plan.d && plan.d !== d && !on ? '<p class="tip">This plan is for another day. You can still do it: it’s logged on the day you do it.</p>' : ''}
-    ${news()}${plan.m ? `<p class="tip">${esc(plan.m)}</p>` : ''}${rows()}${notes()}${credit}</div>
+    ${news()}${plan.m ? `<p class="tip">${esc(plan.m)}</p>` : ''}${rows()}${list_() ? '<button class="plus" data-a="add"><i>+</i>Add a workout</button>' : ''}${notes()}${credit}</div>
   <div class="foot"><button class="main" data-a="${open ? 'start' : 'end'}"><span>${open ? (on ? 'Carry on' : 'Start workout') : 'Finish'}</span></button>${on || S.used(st) ? `<div class="row">${open ? `<button data-a="end">${on ? 'Finish here' : 'Send notes only'}</button>` : ''}<button data-a="reset">${RESET()}</button></div>` : ''}</div>`
+}
+
+// ---- add a workout: from the list (a look at its 3D first), or typed
+const list_ = () => week?.ex ?? plan?.ex
+const WARN = { 1: 'Go easy', 2: 'Risky for your back now', 3: 'You said you can’t do this one', '-1': 'Not checked for your back' }
+const trains = (c, most) => (catalog[c]?.m ?? []).slice(0, most).map(([m]) => MUSCLES[m] ?? m)
+const all = () => A.items(list_(), catalog)
+const muscles = (x) => (catalog[x.c]?.m ?? []).filter(([, s]) => s >= 0.5).map(([m]) => `${m} ${MUSCLES[m] ?? ''}`).join(' ')
+let hits = []
+function found() {
+  hits = A.find(all(), looked, muscles)
+  const row = (x, i) => `<li><button data-pick="${i}"><span><b>${esc(x.n)}</b><small>${esc([trains(x.c, 2).join(', '), x.times ? `done ${x.times}×` : '', x.liked > 0 ? 'you like it' : ''].filter(Boolean).join(' · ') || 'no 3D')}${x.light ? ` · <em class="l${x.light}">${WARN[x.light]}</em>` : ''}</small></span></button></li>`
+  const mine = hits.filter((x) => x.times + 3 * x.liked > 0).length, cut = looked.trim() ? 0 : mine
+  document.getElementById('found').innerHTML = !hits.length ? `<p class="tip">Nothing called “${esc(looked.trim())}”. Add it as a custom exercise.</p>`
+    : (cut ? `<h2>Yours</h2><ul class="list">${hits.slice(0, cut).map(row).join('')}</ul><h2>All</h2>` : '') + `<ul class="list">${hits.slice(cut).map((x, i) => row(x, i + cut)).join('')}</ul>`
+}
+function add() {
+  app.innerHTML = `<div class="find"><div><button data-a="plan">Back</button><h1>Add a workout</h1></div><input class="note" id="find" type="search" autocomplete="off" autocorrect="off" enterkeyhint="search" placeholder="Search: bicep curl, chest, treadmill" value="${esc(looked)}"></div>
+    <div class="scroll"><button class="plus" data-a="own"><i>+</i>Custom exercise</button><div id="found"></div></div>`
+  found(); app.querySelector('.scroll').scrollTop = top
+}
+function look() {
+  const x = pick, e = A.make(x), h = e.h?.at(-1)
+  app.innerHTML = `<div class="stage"><div class="bar"><button data-a="add">Back</button></div><div class="none">${x.c ? 'Loading…' : 'No animation for this one'}</div>${ways(x)}</div>
+  <div class="head"><div class="name"><h1>${esc(x.n)}</h1></div><p class="goal">${esc(S.target(S.tread(e)))}${h ? ` <span class="last">· last time ${esc(S.past(h, e.k).text)}</span>` : ''}</p>
+    ${x.light ? `<p class="warn l${x.light}">${WARN[x.light]}${x.why ? `: ${esc(x.why)}` : x.light < 0 ? `. ${esc(plan.c || 'Your coach')} hasn’t looked at this one yet.` : ''}</p>` : trains(x.c, 4).length ? `<p class="last">${esc(trains(x.c, 4).join(', '))}</p>` : ''}</div>
+  <button class="main" data-a="take"><span>${x.light > 1 || x.light < 0 ? 'Add it anyway' : 'Add to workout'}</span></button>`
+  form = ''
+  if (x.c) { app.querySelector('.stage').prepend(canvas); show(x.c) } else { wants = ''; player?.pause() }
+}
+const KINDS = { r: ['Reps', 'reps', 12], s: ['Seconds', 'sec', 30], m: ['Minutes', 'min', 10] }
+function type() {
+  app.innerHTML = `<div class="scroll"><div class="find in"><div><button data-a="add">Back</button><h1>Custom exercise</h1></div></div>
+    <input class="note" id="own-name" maxlength="70" autocomplete="off" placeholder="Name, for example: rope climb" value="${esc(own.n)}"><p id="own-warn"></p>
+    <div class="tabs own">${Object.entries(KINDS).map(([k, [t]]) => `<button data-kind="${k}" class="${own.k === k ? 'on' : ''}" aria-pressed="${own.k === k}">${t}</button>`).join('')}</div>
+    <div class="wheels own"></div><p class="sub">${own.k === 'm' ? 'It gets a Start button and a timer.' : 'You can change every set while you do it.'} It has no 3D, unless the name is in the list.</p></div>
+  <div class="foot"><button class="main" data-a="made" ${own.n.trim() ? '' : 'disabled'}><span>Add to workout</span></button></div>`
+  const box = app.querySelector('.wheels'), one = (values, value, unit, set) => { const el = document.createElement('div'); box.append(el); wheel(el, { values: values.map((v) => ({ value: v, text: S.num(v) })), value, label: unit, unit, onTick: buzz.tick, onChange: set }) }
+  if (own.k !== 'm') one([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], own.s, 'sets', (v) => { own.s = v })
+  one(S.valList(own.k, own.val), own.val, KINDS[own.k][1], (v) => { own.val = v })
+  if (own.k !== 'm') one(S.kgList(own.kg), own.kg, 'kg', (v) => { own.kg = v })
+  ownWarn()
+}
+function ownWarn() {
+  const x = own.n.trim() ? A.known(own.n, all(), list_()) : null, p = document.getElementById('own-warn')
+  p.className = x?.light > 0 ? `warn l${x.light}` : ''
+  p.textContent = x?.light > 0 ? WARN[x.light] + (x.why ? `: ${x.why}` : '') : ''
+}
+/** In it goes, at the end; straight to it when he is already training. */
+function took(e) {
+  if (!e) return
+  plan = A.put(plan, st, e); pick = own = null; looked = ''; top = 0
+  tap('+', st.ex.length - 1); buzz.done()
+  if (st.start) { st.cur = st.ex.length - 1; save(); return to('do') }
+  save(); to('list'); app.querySelector('.plus')?.scrollIntoView({ block: 'center' })
 }
 
 const tabs = () => `<div class="tabs"><button data-a="plan" class="${view === 'body' ? '' : 'on'}">Workout</button><button data-a="body" class="${view === 'body' ? 'on' : ''}">My body</button></div>`
@@ -442,6 +502,7 @@ function overlay() {
       <input class="note" id="x-note" maxlength="140" placeholder="Note (optional)" value="${esc(x.note)}"><button class="main" data-a="saved" ${x.feel ? '' : 'disabled'}><span>${last() ? 'Save and finish' : 'Save and next'}</span></button><div class="row" style="padding-inline:0"><button data-a="more">One more set</button><button data-a="shut">Back</button></div>`
     : sheet === 'history' ? past()
     : sheet === 'reset' ? wipe()
+    : sheet === 'full' ? `<h2>That’s ${A.MOST} added</h2><p>Finish or remove one of them first. Anything more goes in the notes.</p><button class="quiet" data-a="shut">Close</button>`
     : sheet === 'skip' ? `<h2>Skip ${esc(O().n)}?</h2><div class="why">${S.REASONS.map((r) => `<button data-why="${r}" class="${why === r ? 'on' : ''}" aria-pressed="${why === r}">${r}</button>`).join('')}</div><input class="note" id="x-note" maxlength="140" placeholder="Note (optional)" value="${esc(x.note)}"><button class="main" data-a="skipped" ${why ? '' : 'disabled'}><span>Skip it</span></button><button class="quiet" data-a="shut">Don’t skip</button>`
     : `<h2>${copied ? 'Copied' : 'Copy your results'}</h2><p>${week ? '' : 'This page isn’t open inside Telegram, so it can’t send them itself. '}${copied ? 'Now paste it' : 'Copy this and paste it'} in ${esc(plan.c || 'your coach')}’s chat, all of it, as one message.</p><textarea class="note" readonly>${esc(sheet.slice(5))}</textarea><button class="main" data-a="copy"><span>${copied ? 'Copy again' : 'Copy'}</span></button><button class="quiet" data-a="shut">Close</button>`}</div>`
   document.body.append(v)
@@ -450,7 +511,7 @@ function overlay() {
 let drawn = ''
 function draw() {
   const at = drawn === view ? app.querySelector('.scroll')?.scrollTop ?? 0 : 0
-  if (view === 'do') exercise(); else { wants = ''; player?.pause(); if (view === 'body') body(); else if (view === 'end') end(); else if (view === 'rest') rest(); else list(); app.querySelector('.days .on')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }
+  if (view === 'do') exercise(); else if (view === 'pick') look(); else { wants = ''; player?.pause(); if (view === 'body') body(); else if (view === 'add') add(); else if (view === 'own') type(); else if (view === 'end') end(); else if (view === 'rest') rest(); else list(); app.querySelector('.days .on')?.scrollIntoView({ inline: 'center', block: 'nearest' }) }
   if (at) app.querySelector('.scroll')?.scrollTo(0, at)
   drawn = view
   overlay()
@@ -516,7 +577,14 @@ const act = {
   /** How it felt is chosen first, then a note if he likes; only this closes the exercise. */
   saved() { if (!X().feel) return; Object.assign(X(), { over: true, skip: '' }); tap('f', st.cur); buzz.tap(); next() },
   skipped() { if (!why) return; Object.assign(X(), { skip: why, over: false }); tap('k', st.cur); st.rest = 0; buzz.tap(); next() },
-  plan: () => { lit = ''; to(st ? 'list' : 'rest') }, body: () => to('body'),
+  add() {
+    if ((st.ad?.length ?? 0) >= A.MOST) { sheet = 'full'; return overlay() }
+    to('add')
+  },
+  own() { top = 0; own = { n: looked.trim().slice(0, 70), k: 'r', s: 3, val: 12, kg: 0 }; to('own') },
+  take() { took(A.make(pick)) }, made() { took(A.custom(own, all())) },
+  drop() { plan = A.drop(plan, st, st.cur); save(); to('list') },
+  plan: () => { lit = ''; looked = ''; top = 0; to(st ? 'list' : 'rest') }, body: () => to('body'),
   later() { X().later = true; tap('l', st.cur); save(); next() },
   history() { sheet = 'history'; overlay() },
   skip() { why = X().skip; sheet = 'skip'; overlay() },
@@ -545,7 +613,7 @@ const act = {
   wipe() {
     // What went out by itself and isn't logged yet must not be logged.
     if (inbox() && outbox(plan.i).sig) { try { localStorage.setItem('x-' + outKey(plan.i), plan.i) } catch { /* private mode */ } retry() }
-    st = S.fresh(plan); save(); buzz.done()
+    plan = A.without(plan); st = S.fresh(plan); save(); buzz.done()
     try { lock?.release() } catch { /* let go already */ }
     lock = null
     if (!week) { try { tg?.disableClosingConfirmation?.() } catch { /* older app */ } return to('list') }
@@ -581,6 +649,8 @@ document.addEventListener('click', (e) => {
   else if (d.day) openDay(d.day)
   else if (d.go) { st.cur = +d.go; if (!st.start) return act.start(); st.ex[st.cur].later = false; save(); to('do') }
   else if (d.drop) { st.notes.splice(+d.drop, 1); st.sent = 0; save(); draw() }
+  else if (d.pick) { top = app.querySelector('.scroll').scrollTop; pick = hits[+d.pick]; to('pick') }
+  else if (d.kind) { own.k = d.kind; own.val = KINDS[d.kind][2]; type() }
   else if (d.set) { editing = editing === +d.set ? -1 : +d.set; numbers() }
   else if (d.feel || d.why) {
     if (d.feel) { X().feel = d.feel; save() } else why = d.why
@@ -592,6 +662,8 @@ document.addEventListener('click', (e) => {
 })
 document.addEventListener('input', (e) => {
   if (e.target.id === 'x-note') { X().note = e.target.value; tap('n', st.cur); save() }
+  if (e.target.id === 'find') { looked = e.target.value; found(); app.querySelector('.scroll').scrollTop = 0 }
+  if (e.target.id === 'own-name') { own.n = e.target.value; app.querySelector('.main').disabled = !own.n.trim(); ownWarn() }
   if (e.target.id === 'day-note') { st.draft = e.target.value; save() }
 })
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('note')) e.target.blur(); if (e.key === 'Escape' && sheet && sheet !== 'feel') act.shut() })
@@ -619,7 +691,7 @@ setInterval(() => {
 async function learn() {
   const get = (name) => fetch(`data/${name}.json`, { cache: 'no-cache' }).then((r) => r.json()).catch(() => ({}))
   ;[catalog, cues] = await Promise.all([get('catalog'), get('cues')])
-  if (view === 'do' || view === 'body') draw()
+  if (['do', 'body', 'add', 'pick'].includes(view)) draw()
 }
 
 async function begin() {
