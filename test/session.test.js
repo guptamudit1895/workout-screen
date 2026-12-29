@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
-import { createCipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import * as S from '../src/session.js'
+import * as B from '../src/body.js'
+import { lock, put } from '../src/send.js'
 import { DEMO } from '../src/demo.js'
 
 const plan = { v: 1, i: '20270101-ab12', d: '2027-01-01', t: 'Test day', c: 'Coach', e: [
@@ -182,7 +184,7 @@ test('what to do: every line is short, from two pages, and can be shown on its a
   const data = (name) => JSON.parse(readFileSync(new URL(`../docs/data/${name}.json`, import.meta.url)))
   const cues = data('cues'), catalog = data('catalog'), places = Object.keys(data('regions'))
   for (const [id, { d, s }] of Object.entries(cues)) {
-    assert.ok(d.length >= 3 && d.length <= 4, id); assert.ok(new Set(s).size >= 2, id + ' sources'); assert.ok(s.every((u) => u.startsWith('https://')), id)
+    assert.ok(d.length >= 3 && d.length <= 4, id); assert.ok(new Set(s.map((u) => new URL(u).host)).size >= 4, id + ' sources'); assert.ok(s.every((u) => u.startsWith('https://')), id)
     for (const [text, light, hold] of d) {
       assert.ok(text.length <= 28, `${id}: ${text}`)
       assert.ok(!catalog[id] || places.includes(light) || catalog[id].m.some(([m]) => m === light), `${id}: ${light}`)
@@ -258,4 +260,46 @@ test('the treadmill: speed and incline in the plan, on the wheels, in the set an
   const r = S.result(p, st, 1e12 + 8e5)
   assert.deepEqual(r.x[0].s, [[null, 10, 700, 5, 0, [[240, 4.5, 0], [360, 5, 0]]]]); assert.deepEqual(r.x[1].s, [[null, 10, 5, 4.5, 0]])
   assert.deepEqual({ ...S.past([20785, 'e', 0, [13], [[5, 8]], 111], 'm'), date: 0 }, { date: 0, text: '13 min at 5 km/h, incline 8', more: 'average 111 bpm', feel: 'easy' })
+})
+
+const T0 = new Date(2027, 0, 10, 12), dayAgo = (n) => S.dayKey(new Date(2027, 0, 10 - n, 12))
+const did = (over) => ({ d: dayAgo(0), i: 'a', c: '', n: 'Press', k: 'r', a: 3, f: 'right', m: [['Chest', 1]], ...over })
+
+test('my body: today is always redder than any day before, however little was done', () => {
+  for (let ago = 1; ago < B.DAYS; ago++) {
+    const [near, far] = B.trained([did({ d: dayAgo(ago - 1), a: 1 }), did({ d: dayAgo(ago), a: 40, f: 'hard', m: [['Lats', 1]] })], {}, T0)
+    assert.equal(near.name, 'Chest'); assert.ok(near.level > far.level, `${ago}`)
+  }
+  assert.deepEqual(B.trained([did({ d: dayAgo(B.DAYS) }), did({ d: dayAgo(-1) })], {}, T0), [], 'older, or not yet')
+})
+
+test('my body: an easy warm-up or a muscle only touched stays grey, and a day counts once', () => {
+  assert.deepEqual(B.trained([did({ a: 2, f: 'easy', b: 1 })], {}, T0), [])
+  assert.deepEqual(B.trained([did({ m: [['Neck', 0.1]] })], {}, T0), [])
+  const [chest] = B.trained([did({}), did({ d: dayAgo(2), i: 'b' })], {}, T0)
+  assert.deepEqual([chest.ago, chest.also, chest.did.length], [0, [2], 1])
+  const day = Math.round(Date.UTC(2027, 0, 9) / 864e5), past = B.open([[day, 'a', 1, 'Leg Press', 'r', 3, 'h', 0], [day, 0, 0, 'Walk', 'm', 20, '', 0, [['Calves', 1]]]])
+  assert.deepEqual([past[0].d, past[0].c, past[0].f, past[1].c], ['2027-01-09', 'leg-press', 'hard', ''])
+  assert.deepEqual(B.merge(past, [did({})]).map((x) => x.n), ['Walk', 'Press'], 'the phone knows its own session best')
+})
+
+test('what goes out is locked: only the key of the link opens it, and it says nothing itself', async () => {
+  const key = randomBytes(32), text = S.pack(S.result(plan, S.fresh(plan), 1.8e12)), box = await lock(text, key.toString('base64url'))
+  assert.ok(!box.includes(plan.i) && box !== await lock(text, key.toString('base64url')))
+  const { v, n, d } = JSON.parse(box), raw = Buffer.from(d, 'base64url')
+  const open = (k) => { const c = createDecipheriv('aes-256-gcm', k, Buffer.from(n, 'base64url')); c.setAAD(Buffer.from('result1')); c.setAuthTag(raw.subarray(-16)); return Buffer.concat([c.update(raw.subarray(0, -16)), c.final()]) }
+  assert.equal(v, 1); assert.equal(inflateRawSync(open(key)).toString(), text)
+  assert.throws(() => open(randomBytes(32)))
+})
+
+test('sending: ok, try later, or the key is refused', async () => {
+  const real = globalThis.fetch, to = { r: 'me/box', k: 'secret' }, seen = []
+  const with_ = async (f) => { globalThis.fetch = async (...a) => { seen.push(a); return f() }; try { return await put(to, '{"v":1}', 5) } finally { globalThis.fetch = real } }
+  const answer = (status, headers = {}) => () => new Response('', { status, headers })
+  assert.equal(await with_(answer(201)), 'ok')
+  for (const s of [401, 403, 404]) assert.equal(await with_(answer(s)), 'no', `${s}`)
+  for (const s of [500, 409, 429]) assert.equal(await with_(answer(s)), 'later', `${s}`)
+  assert.equal(await with_(answer(403, { 'x-ratelimit-remaining': '0' })), 'later')
+  assert.equal(await with_(() => { throw new TypeError('offline') }), 'later')
+  assert.match(seen[0][0], /repos\/me\/box\/contents\/in\/5-[\w-]{8}\.json$/); assert.ok(!seen[0][0].includes('secret') && !seen[0][1].body.includes('secret'))
 })

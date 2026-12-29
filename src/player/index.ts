@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Library, type Asset, type Framing, type Header, type Sex } from './asset'
-import { paintMuscles, paintSpot } from './paint'
+import { paintBody, paintMuscles, paintSpot } from './paint'
 import { Skin, type Weights } from './skin'
 
 export { Library, readClip } from './asset'
@@ -39,11 +39,14 @@ export interface PlayerOptions {
   onFrame?: (frame: number) => void
   /** A click on the body: 1 is the first muscle, 0 is none. */
   onMuscle?: (muscle: number) => void
+  /** Added for this page: a click on the standing body of `body()`: the name of the muscle, or ''. */
+  onBody?: (muscle: string) => void
 }
 
 const FOV = 6
 const GOOD = 0x03d173
 const BAD = 0xff2417
+const TRAINED = 0xd4120c
 const STEEL = [0xd4dcde, 0xbac1c2]
 const ease = (t: number) => t * t * (3 - 2 * t)
 /** Changed for this page: after a drag or a zoom it turns again by itself. */
@@ -85,6 +88,7 @@ export class ExercisePlayer {
   private loaded: Loaded | null = null
   private request: AbortController | null = null
   private raf = 0
+  private turning = false
   private last = 0
   private clock = 0
   private running = true
@@ -102,6 +106,11 @@ export class ExercisePlayer {
   private stops: number[] = []
   private places: Record<string, number[]> = {}
   private waits = 0
+  private levels: Record<string, number> | null = null
+  private named: Record<string, number[]> = {}
+  private lit = ''
+  private top = 0
+  private bottom = 0
   /** How much of the green is seen (points of a small picture). */
   green = 0
   speed = 1
@@ -225,6 +234,9 @@ export class ExercisePlayer {
     this.stops = []
     this.waits = 0
     this.muscle = 0
+    this.levels = null
+    this.lit = ''
+    this.turning = false
     this.opacity = opacity.map((o) => 0.8 * o)
     this.home = this.view(clip.header.camera)
     this.controls.autoRotate = !still()
@@ -233,6 +245,38 @@ export class ExercisePlayer {
     this.repaint()
     this.wake()
     return true
+  }
+
+  /** Added for this page: the body standing still and turning, with each muscle as red as `levels` says (0 to 1). */
+  async body(id: string, sex: Sex, levels: Record<string, number>) {
+    const [done, named] = await Promise.all([this.load(id, sex), this.library.muscles()])
+    if (!done) return false
+    this.named = named
+    this.levels = levels
+    this.pause()
+    this.home = { ...this.home!, distance: 0.84 * this.home!.distance }
+    this.look(this.home)
+    this.seek(0)
+    this.turning = true
+    this.repaint()
+    this.wake()
+    return true
+  }
+
+  /** One muscle of the standing body in green, or none with ''. */
+  light(name: string) {
+    if (!this.levels) return
+    this.lit = name
+    this.repaint()
+    this.wake()
+  }
+
+  /** Added for this page: room kept free at the top and the bottom of the canvas, in points. */
+  margins(top: number, bottom: number) {
+    if (top === this.top && bottom === this.bottom) return
+    this.top = top
+    this.bottom = bottom
+    this.resize()
   }
 
   play() {
@@ -415,6 +459,7 @@ export class ExercisePlayer {
   private repaint() {
     if (!this.loaded) return
     const { skin, body } = this.loaded
+    if (this.levels) return this.color(this.lit ? paintBody(skin, this.named, { [this.lit]: 1 }) : paintBody(skin, this.named, this.levels), this.lit ? GOOD : TRAINED, 0.94)
     const radius = this.mistake && skin.clip.header.guides?.[this.mistake.id]?.radius
     const place = this.doing?.region
     const spot = this.mistake && radius ? paintSpot(skin, this.mistake.region, radius) : place ? paintSpot(skin, place, RADIUS[place] ?? 0.1, this.places) : null
@@ -435,6 +480,17 @@ export class ExercisePlayer {
       bias.value = 0
       gain.value = 1
     }
+    const paint = body.getAttribute('paint') as THREE.BufferAttribute
+    skin.weld.forEach((id, i) => paint.setX(i, weights[id]))
+    paint.needsUpdate = true
+  }
+
+  private color(weights: Float32Array, tone: number, most: number) {
+    const { skin, body } = this.loaded!
+    this.paint.tint.value.set(tone)
+    this.paint.most.value = most
+    this.paint.bias.value = 0
+    this.paint.gain.value = 1
     const paint = body.getAttribute('paint') as THREE.BufferAttribute
     skin.weld.forEach((id, i) => paint.setX(i, weights[id]))
     paint.needsUpdate = true
@@ -519,15 +575,20 @@ export class ExercisePlayer {
         this.idle += dt
         if (this.idle > REST) this.controls.autoRotate = true
       }
-      if (this.running && !this.mistake && !this.doing && !this.move) this.controls.update(dt)
+      if ((this.running || this.turning) && !this.mistake && !this.doing && !this.move) this.controls.update(dt)
     }
     this.renderer.render(this.scene, this.camera)
-    if (this.loaded && (this.running || this.change || this.move)) this.wake()
+    if (this.loaded && (this.running || this.turning || this.change || this.move)) this.wake()
     else this.last = 0
   }
 
   private view({ center, from, height, width }: Framing): View {
-    const tall = Math.max(height, width / this.camera.aspect)
+    // Changed for this page: the figure fits between the margins; a machine keeps the width it needs.
+    const { clientWidth, clientHeight } = this.canvas
+    const free = clientHeight ? Math.max(0.4, 1 - (this.top + this.bottom) / clientHeight) : 1
+    const { stationary, pieces, parts } = this.loaded?.skin.clip.header ?? {}
+    const wide = stationary || pieces?.length ? Math.max(width, 1.07 * height) : parts?.length ? Math.max(width, 0.95 * height) : width
+    const tall = Math.max(height / free, clientWidth ? wide / this.camera.aspect : height)
     return {
       target: new THREE.Vector3(...center),
       from: new THREE.Vector3(...from).normalize(),
@@ -553,19 +614,22 @@ export class ExercisePlayer {
     if (!clientWidth || !clientHeight) return
     this.renderer.setSize(clientWidth, clientHeight, false)
     this.camera.aspect = clientWidth / clientHeight
+    if (this.top || this.bottom) this.camera.setViewOffset(clientWidth, clientHeight, 0, (this.bottom - this.top) / 2, clientWidth, clientHeight)
+    else this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
     const header = this.loaded?.skin.clip.header
     if (header) {
       this.home = this.view(header.camera)
       const guide = this.mistake && header.guides?.[this.mistake.id]
       this.move = null
+      if (this.levels) this.home.distance *= 0.84
       this.look(guide ? this.view(guide) : this.home)
     }
     this.wake()
   }
 
   private pick(event: PointerEvent) {
-    if (!this.loaded || !this.options.onMuscle) return
+    if (!this.loaded || !(this.levels ? this.options.onBody : this.options.onMuscle)) return
     const box = this.canvas.getBoundingClientRect()
     const ray = new THREE.Raycaster()
     ray.setFromCamera(
@@ -576,6 +640,7 @@ export class ExercisePlayer {
     const [a, b, c, hit] = [0, 0, 0, 0].map(() => new THREE.Vector3())
     let nearest = Infinity
     let muscle = 0
+    let corner = -1
     let start = 0
     clip.header.counts.forEach((size, group) => {
       for (let i = start; i < start + size; i += 3) {
@@ -587,11 +652,16 @@ export class ExercisePlayer {
         if (distance < nearest) {
           nearest = distance
           muscle = group
+          corner = triangles[i]
         }
       }
       start += size
     })
-    this.options.onMuscle(muscle)
+    if (!this.levels) return this.options.onMuscle?.(muscle)
+    // Where two share the skin: the trained one, else the smaller one.
+    const here = Object.keys(this.named).filter((name) => corner >= 0 && this.named[name].includes(corner))
+    here.sort((x, y) => (this.levels![y] ?? 0) - (this.levels![x] ?? 0) || this.named[x].length - this.named[y].length)
+    this.options.onBody?.(here[0] ?? '')
   }
 }
 

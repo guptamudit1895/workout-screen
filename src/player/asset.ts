@@ -134,9 +134,18 @@ export class Library {
   }
 
   /** Added for this page: the parts of the body (vertices of the seamless skin, the same in every rig). */
-  async places(): Promise<Record<string, number[]>> {
+  places() {
+    return this.lists('regions')
+  }
+
+  /** Added for this page: the vertices of every muscle, for the whole body at once. */
+  muscles() {
+    return this.lists('muscles')
+  }
+
+  private async lists(name: string): Promise<Record<string, number[]>> {
     try {
-      return await (await get(`${this.base}/regions.json`)).json()
+      return await (await get(`${this.base}/${name}.json`)).json()
     } catch {
       return {}
     }

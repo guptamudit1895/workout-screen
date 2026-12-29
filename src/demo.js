@@ -14,3 +14,6 @@ export const DEMO = { v: 1, i: 'demo', t: 'Example: upper body', w: 'Floor 1', c
   { n: 'Treadmill walk', c: 'treadmill-walk', k: 'm', s: 1, lo: 12, v: 4.5, g: 0, y: 'Up from 10 min: easy 3 times in a row', q: 'Stand tall, hands off the rails.',
     h: [[20780, 'r', 0, [10], [[4.2, 0]], 98], [20785, 'r', 0, [10], [[4.5, 0]], 104], [20790, 'e', 0, [10], [[4.5, 0]], 102], [20794, 'e', 0, [10], [[4.5, 0]], 101], [20798, 'e', 0, [10], [[4.5, 0]], 99]] },
   { n: 'Dead bug', c: 'dead-bug', k: 'r', s: 2, lo: 6, p: 1, r: 45, q: 'Low back gently on the floor.' }] }
+const ago = (n) => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5) - n
+DEMO.mu = [[ago(1), 0, 'romanian-deadlift', 'Romanian deadlift', 'r', 3, 'r'], [ago(1), 0, 'machine-leg-extension', 'Leg extension', 'r', 3, 'h'], [ago(2), 0, 'cable-bar-curl', 'Cable curl', 'r', 3, 'r'],
+  [ago(3), 0, 'dead-bug', 'Dead bug', 'r', 3, 'e'], [ago(4), 0, 'wide-grip-lat-pulldown', 'Lat pulldown', 'r', 4, 'h']]

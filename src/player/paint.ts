@@ -73,3 +73,27 @@ export function paintSpot(skin: Skin, region: string, radius: number, places: Re
   }
   return distance.map((d) => Math.max(0, 1 - d / radius))
 }
+
+/** Added for this page: many muscles at once, each with its own strength from 0 to 1. Where two share
+ *  skin the stronger one shows. The strengths come out of the shader as they went in. */
+export function paintBody(skin: Skin, muscles: Record<string, number[]>, levels: Record<string, number>) {
+  const { triangles } = skin
+  const count = skin.points.length / 3
+  let weights = new Float32Array(count)
+  for (const [name, level] of Object.entries(levels)) for (const i of muscles[name] ?? []) weights[i] = Math.max(weights[i], level)
+  // A soft edge, along the skin only.
+  for (let pass = 0; pass < 3; pass++) {
+    const next = new Float32Array(count)
+    const share = new Float32Array(count)
+    for (let i = 0; i < triangles.length; i += 3) {
+      const sum = (weights[triangles[i]] + weights[triangles[i + 1]] + weights[triangles[i + 2]]) / 3
+      for (let j = 0; j < 3; j++) {
+        next[triangles[i + j]] += sum
+        share[triangles[i + j]]++
+      }
+    }
+    for (let i = 0; i < count; i++) next[i] /= Math.max(1, share[i])
+    weights = next
+  }
+  return weights.map((t) => 0.5 - Math.sin(Math.asin(1 - 2 * Math.min(1, t)) / 3))
+}

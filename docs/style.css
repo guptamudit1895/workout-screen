@@ -22,19 +22,22 @@ h1,h2,p{margin:0}
 .stage{position:relative;flex:1 1 200px;min-height:200px;margin:0 8px;border-radius:18px;background:var(--stage);overflow:hidden}
 .stage canvas{display:block;width:100%;height:100%;touch-action:none}
 .stage .none{position:absolute;inset:0;display:grid;place-content:center;padding:28px;text-align:center;font-size:19px;color:var(--dim)}
-.stage .slow{position:absolute;right:8px;bottom:8px;min-width:44px;height:32px;border-radius:16px;background:var(--bg);font-weight:600;font-size:14px}
-.made{position:absolute;left:14px;bottom:8px;font-size:11px;color:var(--ink);opacity:.4;pointer-events:none}
-/* what to do and what to avoid, side by side */
-.ways{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;padding:4px 8px 0;font-size:12px;line-height:14px;letter-spacing:-.005em}
-.ways p{grid-column:1/-1;padding:0 8px;color:var(--dim)}
-.ways>div{display:flex;flex-direction:column;padding:2px;border-radius:11px;background:color-mix(in srgb,var(--good) 9%,var(--bg))}
-.ways>.avoid{background:color-mix(in srgb,var(--bad) 8%,var(--bg))}
-.ways button,.ways span,.ways b{display:flex;align-items:center;text-align:left;min-height:21px;padding:2px 6px;border-radius:9px}
-.ways b,.ways>div>:first-child{font-weight:700;min-height:18px}
+.stage .slow{position:absolute;right:8px;top:46px;min-width:40px;height:28px;border-radius:14px;background:color-mix(in srgb,var(--bg) 70%,transparent);font-weight:600;font-size:13px}
+.stage .tell{position:absolute;left:16px;top:46px;max-width:44%;font-size:12px;line-height:15px;color:var(--dim);padding:3px 7px;margin:-3px -7px;border-radius:9px;background:color-mix(in srgb,var(--stage) 60%,transparent);pointer-events:none}
+/* what to do and what to avoid: see-through, over the foot of the picture (the figure stays above them) */
+.ways{position:absolute;inset:auto 6px 6px;display:flex;justify-content:space-between;align-items:flex-end;gap:6px;font-size:12px;line-height:14px;letter-spacing:-.005em;pointer-events:none}
+.ways .side{display:flex;flex-direction:column;max-width:54%}
+.ways .side:last-child{align-items:flex-end}
+.ways .side>div{pointer-events:auto;display:flex;flex-direction:column;padding:3px;border-radius:13px;background:color-mix(in srgb,var(--bg) 50%,transparent)}
+.ways button,.ways .do>span,.ways b{display:flex;align-items:center;text-align:left;min-height:21px;padding:2px 7px;border-radius:10px}
+.ways b,.ways .do>:first-child{font-weight:700;min-height:18px}
 .ways .do>:first-child{color:var(--good)}.ways .avoid>b{color:var(--bad)}
 .ways .do button.on{background:var(--good);color:var(--bg)}
 .ways .avoid button.on{background:var(--bad);color:var(--bg)}
-.head{padding:5px 16px 0;flex:none}
+.made{font-size:10.5px;color:var(--ink);opacity:.4;padding:0 8px 3px}
+.ways.bare{justify-content:flex-end}
+.head{padding:6px 16px 0;flex:none}
+.name{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px}
 .head h1{font-size:19px;line-height:1.2;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
 .head .warm{font-size:13px;font-weight:700;color:var(--good);margin-bottom:1px}
 .head .swap{font-size:14px;color:var(--dim);margin-bottom:2px}
@@ -42,39 +45,38 @@ h1,h2,p{margin:0}
 .goal{font-size:15px;font-weight:600;margin-top:1px}
 .last{color:var(--dim);font-weight:400;font-size:14px}
 
-/* the sets */
-.setrow{display:flex;gap:6px;align-items:center;padding:5px 16px 0;flex:none}
-.hist{flex:none;min-height:30px;padding:0 10px;border-radius:9px;background:var(--soft);color:var(--go);font-size:14px;font-weight:600}
+/* the sets, the wheels and the one button that counts */
 .up{color:var(--good);font-weight:600;font-size:14px;margin-top:1px}
-.sets{display:flex;gap:6px;overflow-x:auto;flex:1;scrollbar-width:none}
+.sets{display:flex;gap:6px;flex:none;max-width:45%;overflow-x:auto;scrollbar-width:none}
 .sets::-webkit-scrollbar{display:none}
-.sets button{flex:none;min-height:30px;padding:0 10px;border-radius:9px;border:1.5px solid var(--line);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--dim)}
-.sets .did{border-color:transparent;background:var(--soft);color:var(--good)}
+.sets button{flex:none;width:32px;height:32px;border-radius:50%;border:1.5px solid var(--line);font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dim)}
+.sets .did{border-color:transparent;background:color-mix(in srgb,var(--good) 16%,var(--bg));color:var(--good)}
 .sets .now{border-color:var(--ink);color:var(--ink)}
-.wheels{display:flex;gap:8px;padding:6px 16px 0;flex:none}
-.wheel{flex:1;position:relative;height:72px;border-radius:13px;background:var(--soft);overflow:hidden}
-.wheel::before{content:"";position:absolute;inset:20px 5px;border-radius:9px;background:var(--bg)}
-.roll{position:relative;height:100%;overflow-y:scroll;scroll-snap-type:y mandatory;padding:20px 0;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-y;outline-offset:-3px;border-radius:13px;-webkit-mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent)}
+.act{display:flex;gap:8px;padding:8px 16px 0;flex:none}
+.wheels{display:flex;gap:6px;flex:none}
+.wheel{flex:none;position:relative;width:72px;height:82px;border-radius:14px;background:var(--soft);overflow:hidden}
+.wheel::before{content:"";position:absolute;inset:20px 5px 36px;border-radius:9px;background:var(--bg)}
+.roll{position:relative;height:66px;overflow-y:scroll;scroll-snap-type:y mandatory;padding:22px 0;scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-y;outline-offset:-3px;border-radius:13px;-webkit-mask-image:linear-gradient(#0003,#000 34%,#000 66%,#0003);mask-image:linear-gradient(#0003,#000 34%,#000 66%,#0003)}
 .roll::-webkit-scrollbar{display:none}
-.roll div{height:32px;line-height:32px;scroll-snap-align:center;text-align:center;font-size:15px;color:var(--dim);font-variant-numeric:tabular-nums;padding-right:34px}
-.roll .on{font-size:24px;font-weight:700;color:var(--ink)}
-.unit{position:absolute;top:20px;line-height:33px;right:14px;color:var(--dim);font-size:14px;pointer-events:none}
+.roll div{height:22px;line-height:22px;scroll-snap-align:center;text-align:center;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.roll .on{font-size:20px;font-weight:700;color:var(--ink)}
+.unit{position:absolute;inset:auto 0 2px;text-align:center;line-height:15px;color:var(--dim);font-size:12px;pointer-events:none}
+.act .main{flex:1;width:auto;min-height:82px;margin:0;padding:0 8px;border-radius:16px;font-size:18px;line-height:1.2}
+.act .main small{display:block;font-size:13px;font-weight:500;opacity:.75}
+.more{display:flex;justify-content:space-around;padding:3px 8px 0;flex:none}
+.more button{min-height:36px;padding:0 7px;color:var(--dim);font-size:14px;font-weight:600}
+.more button:disabled{opacity:.4}
 
 /* the treadmill: three wheels; while walking the timer and the speed */
-.three .unit,.walk .unit{right:9px;font-size:12px}
-.three .roll div,.walk .roll div{padding-right:30px}
-.three .wheel:last-child .roll div{padding-right:44px}
-.walk .timer{flex:1.7;grid-template-columns:1fr;padding-top:4px}
-.walk .timer small{text-align:left;font-size:13px;line-height:16px}
-.walk .timer b{font-size:25px;line-height:27px}
-.walk .track{height:11px}
+.three .wheel{width:64px}
+.walk .wheel{width:64px}
 .past small{display:block;color:var(--dim);font-weight:400;font-size:13px}
 
 /* the timer */
-.timer{flex:1;height:72px;border-radius:13px;background:var(--soft);padding:5px 14px 0;display:grid;grid-template-columns:auto 1fr;align-items:baseline;column-gap:10px;font-variant-numeric:tabular-nums}
-.timer b{font-size:32px;line-height:38px;letter-spacing:-.01em}
-.timer small{color:var(--dim);font-size:14px;text-align:right}
-.track{grid-column:1/-1;height:14px;margin-top:3px;border-radius:8px;background:var(--line);overflow:hidden}
+.timer{width:148px;height:82px;border-radius:14px;background:var(--soft);padding:8px 12px 0;font-variant-numeric:tabular-nums}
+.timer b{display:block;font-size:26px;line-height:29px;letter-spacing:-.01em}
+.timer small{display:block;color:var(--dim);font-size:12px;line-height:15px;white-space:nowrap}
+.track{height:10px;margin-top:5px;border-radius:8px;background:var(--line);overflow:hidden}
 .track i{display:block;height:100%;transform-origin:left;transform:scaleX(0);transition:transform .3s linear;background:repeating-linear-gradient(115deg,var(--good) 0 12px,color-mix(in srgb,var(--good) 72%,var(--bg)) 12px 24px);background-size:200% 100%;animation:run 1.6s linear infinite}
 .timer.paused i{animation-play-state:paused;opacity:.5}
 .timer.past b,.timer.past small{color:var(--good)}
@@ -87,10 +89,6 @@ h1,h2,p{margin:0}
 .main span{position:relative}
 .main.resting{background:var(--soft);color:var(--ink)}
 .main.resting::before{content:"";position:absolute;inset:0;background:var(--line);transform-origin:left;transform:scaleX(var(--left,1))}
-.go{display:flex;gap:6px;padding:7px 16px 0;flex:none}
-.go .main{flex:1;width:auto;margin:0;padding:0 6px;font-size:15.5px}
-.go>button:not(.main){flex:none;min-width:58px;padding:0 9px;border-radius:13px;background:var(--soft);font-weight:600;font-size:14px}
-.go button:disabled,.hist:disabled{opacity:.45}
 .row{display:flex;gap:8px;padding:6px 16px 0;flex:none}
 .row button{flex:1;min-height:36px;border-radius:11px;background:var(--soft);font-weight:600;font-size:14px}
 .row .wide{flex:1.5}
@@ -106,13 +104,16 @@ h1,h2,p{margin:0}
 .feels .easy{color:var(--good)}.feels .right{color:var(--go)}.feels .hard{color:var(--warn)}.feels .failed{color:var(--bad)}
 .why{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .why button{min-height:52px;border-radius:13px;background:var(--soft);font-weight:600}
+.feels button.on{box-shadow:inset 0 0 0 2.5px currentColor}
+.why button.on{box-shadow:inset 0 0 0 2.5px var(--ink)}
+.sheet .main:disabled{opacity:.4}
 .note{width:100%;min-height:48px;margin-top:10px;padding:0 14px;border-radius:13px;border:1.5px solid var(--line);background:var(--bg);-webkit-user-select:text;user-select:text}
 .quiet{display:block;width:100%;min-height:44px;margin-top:8px;color:var(--go);font-weight:600}
 .sheet .main,.scroll .main{width:100%;margin-inline:0}
 
 .past li{display:grid;grid-template-columns:62px 1fr auto;gap:10px;align-items:baseline;padding:13px 0;font-variant-numeric:tabular-nums}
 .past .day{color:var(--dim);font-size:15px}.past b{overflow-wrap:anywhere}
-.feel{font-weight:600;font-size:15px}.feel.easy{color:var(--good)}.feel.right{color:var(--go)}.feel.hard{color:var(--warn)}.feel.failed{color:var(--bad)}
+.past .feel{font-weight:600;font-size:15px}.feel.easy{color:var(--good)}.feel.right{color:var(--go)}.feel.hard{color:var(--warn)}.feel.failed{color:var(--bad)}
 
 /* the notes on the list */
 .notes{margin-top:22px}
@@ -125,6 +126,24 @@ h1,h2,p{margin:0}
 .say{display:flex;gap:8px;align-items:stretch;margin-top:8px}
 .say .note{flex:1;margin:0;min-height:60px;font:inherit;font-size:16px;line-height:1.3;resize:none}
 .say button{flex:none;padding:0 18px;border-radius:13px;background:var(--main);color:var(--on-main);font-weight:700}
+
+/* my body */
+.tabs{display:flex;gap:4px;padding:3px;margin:0 0 14px;border-radius:12px;background:var(--soft)}
+.tabs button{flex:1;min-height:34px;border-radius:10px;font-size:15px;font-weight:600;color:var(--dim)}
+.tabs .on{background:var(--bg);color:var(--ink)}
+.stage.whole{flex:none;height:min(58vh,470px);margin:0 -8px 10px}
+.touched{position:absolute;left:14px;right:14px;top:10px;font-size:13px;line-height:17px;color:var(--dim);pointer-events:none}
+.touched b{color:var(--good);font-size:15px;margin-right:4px}
+.key{position:absolute;inset:auto 14px 9px;display:flex;justify-content:space-between;font-size:12px;color:var(--dim);pointer-events:none}
+.key span{display:flex;align-items:center;gap:5px}
+.key i,.muscles i{flex:none;width:14px;height:14px;border-radius:50%;background:color-mix(in srgb,#d4120c var(--red),#c3ccd6)}
+.muscles i{width:22px;height:22px}
+.list.muscles button{min-height:54px;border-radius:12px}
+.list.muscles b{display:flex;justify-content:space-between;gap:10px}
+.muscles em{font-style:normal;font-weight:400;color:var(--dim);font-size:14px}
+.muscles button>span{flex:1}
+.muscles .on b{color:var(--good)}
+.unused{margin-top:14px!important}
 
 /* the list and the end */
 .scroll{flex:1;overflow-y:auto;padding:10px 16px}
